@@ -14,6 +14,7 @@ import { SystemPage } from './components/system/SystemPage';
 import { EmployeePage } from './components/employee/EmployeePage';
 import { NotePage } from './components/notes/NotePage';
 import { LearningPage } from './components/learning/LearningPage';
+import { GenealogyPage } from './components/genealogy/GenealogyPage';
 import { SettingsPage } from './components/settings/SettingsPage';
 import { LoginPage } from './components/auth/LoginPage';
 import { GenericPage } from './components/pages/GenericPage';
@@ -112,6 +113,8 @@ const AppContent: React.FC = () => {
       document.title = 'Ghi chú | ERP Doanh Nghiệp';
     } else if (currentPath === '/hoc-hoi') {
       document.title = 'Học hỏi & Kiến thức | ERP Doanh Nghiệp';
+    } else if (currentPath === '/gia-pha') {
+      document.title = 'Gia phả & Phả hệ Dòng họ | ERP Doanh Nghiệp';
     } else if (currentPath === '/tai-chinh') {
       document.title = 'Tài chính | ERP Doanh Nghiệp';
     } else if (currentPath === '/tai-chinh/thu-chi') {
@@ -261,6 +264,11 @@ const AppContent: React.FC = () => {
     // 2b. Phân hệ Học hỏi & Kiến thức
     if (currentPath === '/hoc-hoi') {
       return <LearningPage onBack={() => handleNavigate('/')} />;
+    }
+
+    // 2c. Phân hệ Gia phả & Phả hệ
+    if (currentPath === '/gia-pha') {
+      return <GenealogyPage onBack={() => handleNavigate('/')} />;
     }
 
     // 3. Phân hệ Tài chính

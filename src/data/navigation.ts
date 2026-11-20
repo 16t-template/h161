@@ -10,6 +10,7 @@ import {
   Calendar,
   GraduationCap,
   Zap,
+  GitFork,
 } from 'lucide-react';
 import { NavItem, DashboardModule, UserProfile } from '../types';
 
@@ -43,6 +44,12 @@ export const NAV_ITEMS: NavItem[] = [
     label: 'Học hỏi',
     href: '/hoc-hoi',
     icon: GraduationCap,
+  },
+  {
+    id: 'genealogy',
+    label: 'Gia phả',
+    href: '/gia-pha',
+    icon: GitFork,
   },
   {
     id: 'trigger',
@@ -117,6 +124,14 @@ export const DASHBOARD_MODULES: DashboardModule[] = [
     href: '/hoc-hoi',
     icon: GraduationCap,
     gradientClass: 'from-violet-600 to-fuchsia-700 dark:from-violet-500 dark:to-fuchsia-600',
+  },
+  {
+    id: 'genealogy',
+    title: 'Gia phả & Phả hệ Dòng họ',
+    description: 'Sơ đồ cây gia tộc trực quan dạng workflow kéo thả, quản lý tổ tiên và con cháu.',
+    href: '/gia-pha',
+    icon: GitFork,
+    gradientClass: 'from-indigo-600 to-purple-700 dark:from-indigo-500 dark:to-purple-600',
   },
   {
     id: 'trigger',
