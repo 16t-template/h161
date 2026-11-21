@@ -99,10 +99,14 @@ export const GenealogyPage: React.FC<GenealogyPageProps> = ({ onBack }) => {
     const fromMember = members.find((m) => m.id === quickAddState.fromMemberId);
     if (!fromMember) return;
 
+    const targetMember = members.find((m) => m.id === targetMemberId);
+
     if (quickAddState.relationType === 'father') {
       fromMember.fatherId = targetMemberId;
+      if (targetMember && targetMember.gender !== 'male') targetMember.gender = 'male';
     } else if (quickAddState.relationType === 'mother') {
       fromMember.motherId = targetMemberId;
+      if (targetMember && targetMember.gender !== 'female') targetMember.gender = 'female';
     } else if (quickAddState.relationType === 'spouse') {
       if (!fromMember.spouseIds) fromMember.spouseIds = [];
       if (!fromMember.spouseIds.includes(targetMemberId)) {

@@ -65,8 +65,7 @@ export const FamilyQuickAddModal: React.FC<FamilyQuickAddModalProps> = ({
   const availableToLink = useMemo(() => {
     return allMembers.filter((m) => {
       if (m.id === fromMember.id) return false;
-      if (relationType === 'father') return m.gender === 'male';
-      if (relationType === 'mother') return m.gender === 'female';
+      // Không chặn theo giới tính để người dùng linh hoạt chọn (nhiều khi chưa điền hoặc điền nhầm giới tính)
       if (relationType === 'spouse') {
         return !fromMember.spouseIds?.includes(m.id);
       }
@@ -116,6 +115,17 @@ export const FamilyQuickAddModal: React.FC<FamilyQuickAddModalProps> = ({
   const handleLinkSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedExistingId) return;
+
+    // Tự động cập nhật giới tính cho phù hợp vai trò nếu người dùng liên kết vào Cha/Mẹ
+    const target = allMembers.find((m) => m.id === selectedExistingId);
+    if (target) {
+      if (relationType === 'father' && target.gender !== 'male') {
+        target.gender = 'male';
+      } else if (relationType === 'mother' && target.gender !== 'female') {
+        target.gender = 'female';
+      }
+    }
+
     onLinkExisting(selectedExistingId);
     onClose();
   };

@@ -300,13 +300,13 @@ export const FamilyMemberDrawer: React.FC<FamilyMemberDrawerProps> = ({
     onClose();
   };
 
-  // Candidates for father/mother/spouse/children
+  // Candidates for father/mother/spouse/children (cho phép chọn bất kỳ ai, không chặn cứng giới tính)
   const maleCandidates = useMemo(() => {
-    return allMembers.filter((m) => m.id !== memberToEdit?.id && m.gender === 'male');
+    return allMembers.filter((m) => m.id !== memberToEdit?.id);
   }, [allMembers, memberToEdit]);
 
   const femaleCandidates = useMemo(() => {
-    return allMembers.filter((m) => m.id !== memberToEdit?.id && m.gender === 'female');
+    return allMembers.filter((m) => m.id !== memberToEdit?.id);
   }, [allMembers, memberToEdit]);
 
   const spouseCandidates = useMemo(() => {
@@ -611,7 +611,7 @@ export const FamilyMemberDrawer: React.FC<FamilyMemberDrawerProps> = ({
                     <option value="">-- Không xác định / Là cụ tổ --</option>
                     {maleCandidates.map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.fullName} (Đời F{m.generation || 1})
+                        {m.fullName} ({m.gender === 'male' ? 'Nam' : m.gender === 'female' ? 'Nữ' : 'Chưa rõ'}, Đời F{m.generation || 1})
                       </option>
                     ))}
                   </select>
@@ -628,7 +628,7 @@ export const FamilyMemberDrawer: React.FC<FamilyMemberDrawerProps> = ({
                     <option value="">-- Không xác định / Chưa có --</option>
                     {femaleCandidates.map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.fullName} (Đời F{m.generation || 1})
+                        {m.fullName} ({m.gender === 'male' ? 'Nam' : m.gender === 'female' ? 'Nữ' : 'Chưa rõ'}, Đời F{m.generation || 1})
                       </option>
                     ))}
                   </select>

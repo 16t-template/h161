@@ -185,8 +185,10 @@ export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
       // Link relation
       if (portType === 'father') {
         fromMember.fatherId = targetId;
+        if (targetMember.gender !== 'male') targetMember.gender = 'male';
       } else if (portType === 'mother') {
         fromMember.motherId = targetId;
+        if (targetMember.gender !== 'female') targetMember.gender = 'female';
       } else if (portType === 'spouse') {
         if (!fromMember.spouseIds) fromMember.spouseIds = [];
         if (!fromMember.spouseIds.includes(targetId)) fromMember.spouseIds.push(targetId);
