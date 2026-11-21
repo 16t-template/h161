@@ -7,12 +7,22 @@ import {
   MapPin,
   Calendar,
   GripVertical,
+  ChevronDown,
+  ChevronRight,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { FamilyMember, RelationshipType } from '../../types/genealogy';
 
 interface FamilyMemberNodeProps {
   member: FamilyMember;
   isSelected?: boolean;
+  isCollapsed?: boolean;
+  hasChildren?: boolean;
+  descendantCount?: number;
+  isBloodlineFocused?: boolean;
+  onToggleCollapse?: (memberId: string) => void;
+  onToggleBloodline?: (memberId: string) => void;
   onSelect: (member: FamilyMember) => void;
   onEdit: (member: FamilyMember) => void;
   onDelete: (id: string) => void;
@@ -25,6 +35,12 @@ interface FamilyMemberNodeProps {
 export const FamilyMemberNode: React.FC<FamilyMemberNodeProps> = memo(({
   member,
   isSelected,
+  isCollapsed,
+  hasChildren,
+  descendantCount = 0,
+  isBloodlineFocused,
+  onToggleCollapse,
+  onToggleBloodline,
   onSelect,
   onEdit,
   onDelete,
@@ -65,13 +81,18 @@ export const FamilyMemberNode: React.FC<FamilyMemberNodeProps> = memo(({
         top: `${member.y}px`,
         width: '240px',
       }}
-      className={`group select-none bg-card rounded-2xl border-2 ${borderClass} transition-shadow duration-150 z-20`}
+      className={`group select-none bg-card rounded-2xl border-2 ${borderClass} transition-shadow duration-150 z-20 cursor-grab active:cursor-grabbing`}
+      onMouseDown={(e) => {
+        // Cho phép kéo thả khi nhấn chuột vào bất kỳ vị trí nào trên thẻ (trừ các nút bấm)
+        if (e.button === 0 && !(e.target as HTMLElement).closest('button')) {
+          onStartDrag(e, member.id);
+        }
+      }}
       onClick={(e) => {
         e.stopPropagation();
         onSelect(member);
       }}
-      onMouseUp={(e) => {
-        e.stopPropagation();
+      onMouseUp={() => {
         onDropWireOnMember(member.id);
       }}
     >
@@ -133,12 +154,17 @@ export const FamilyMemberNode: React.FC<FamilyMemberNodeProps> = memo(({
         </button>
       </div>
 
-      {/* ================= CARD HEADER (DRAG HANDLE & ACTIONS) ================= */}
+      {/* ================= CARD HEADER (KÉO THẢ VÀ NÚT BÚT SỬA) ================= */}
       <div
-        onMouseDown={(e) => onStartDrag(e, member.id)}
-        className={`px-3 py-2 border-b border-border/60 ${headerBg} rounded-t-2xl flex items-center justify-between cursor-grab active:cursor-grabbing`}
+        onMouseDown={(e) => {
+          if (e.button === 0 && !(e.target as HTMLElement).closest('button')) {
+            onStartDrag(e, member.id);
+          }
+        }}
+        className={`px-3 py-2 border-b border-border/60 ${headerBg} rounded-t-2xl flex items-center justify-between cursor-grab active:cursor-grabbing hover:brightness-95 transition-all`}
+        title="Nhấn giữ phía trên này để kéo thả vị trí thành viên"
       >
-        <div className="flex items-center gap-1.5 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0 pointer-events-none">
           <GripVertical className="w-3.5 h-3.5 text-muted-foreground/60 shrink-0" />
           <span className="text-[10px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-background/80 border border-border/60 text-foreground">
             Đời F{member.generation || 1}
@@ -150,19 +176,81 @@ export const FamilyMemberNode: React.FC<FamilyMemberNodeProps> = memo(({
           )}
         </div>
 
-        {/* Quick Menu */}
-        <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+        {/* Quick Menu: NÚT THU GỌN CON CHÁU, NÚT CON MẮT RUỘT THỊT, BÚT SỬA & XÓA */}
+        <div
+          className="flex items-center gap-1 shrink-0"
+          onClick={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          {/* Nút Thu gọn / Ẩn toàn bộ con cháu bên dưới */}
+          {hasChildren && onToggleCollapse && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleCollapse(member.id);
+              }}
+              title={
+                isCollapsed
+                  ? `Bấm để hiện lại ${descendantCount ? `${descendantCount} ` : ''}người con cháu bên dưới`
+                  : `Bấm để ẩn ${descendantCount ? `${descendantCount} ` : ''}người con cháu bên dưới`
+              }
+              className={`p-1 rounded-md transition-all cursor-pointer flex items-center justify-center ${
+                isCollapsed
+                  ? 'bg-amber-500 text-white font-bold hover:bg-amber-600 shadow-xs ring-1 ring-amber-600'
+                  : 'hover:bg-primary/10 text-muted-foreground hover:text-primary'
+              }`}
+            >
+              {isCollapsed ? (
+                <ChevronRight className="w-3.5 h-3.5 stroke-[2.5]" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5 stroke-[2.5]" />
+              )}
+            </button>
+          )}
+
+          {/* NÚT CON MẮT: CHỈ HIỂN THỊ NGƯỜI LIÊN QUAN RUỘT THỊT */}
+          {onToggleBloodline && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleBloodline(member.id);
+              }}
+              title={
+                isBloodlineFocused
+                  ? `Đang lọc dòng họ ruột thịt: Bấm để hiện lại toàn bộ gia phả`
+                  : `Bấm vào con mắt để chỉ xem những người liên quan ruột thịt với ${member.fullName} (Ẩn người ngoài/dâu rể)`
+              }
+              className={`p-1 rounded-md transition-all cursor-pointer flex items-center justify-center ${
+                isBloodlineFocused
+                  ? 'bg-blue-600 text-white font-bold hover:bg-blue-700 shadow-xs ring-2 ring-blue-400'
+                  : 'hover:bg-primary/10 text-muted-foreground hover:text-primary'
+              }`}
+            >
+              {isBloodlineFocused ? (
+                <EyeOff className="w-3.5 h-3.5 text-white" />
+              ) : (
+                <Eye className="w-3.5 h-3.5" />
+              )}
+            </button>
+          )}
+
           <button
             type="button"
-            onClick={() => onEdit(member)}
-            title="Chỉnh sửa thông tin"
-            className="p-1 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            onClick={(e) => {
+              e.stopPropagation();
+              onEdit(member);
+            }}
+            title="Bấm vào đây để chỉnh sửa thông tin (Bút sửa)"
+            className="p-1 rounded-md hover:bg-primary/10 text-muted-foreground hover:text-primary transition-colors cursor-pointer"
           >
-            <Edit3 className="w-3 h-3" />
+            <Edit3 className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"
-            onClick={() => {
+            onClick={(e) => {
+              e.stopPropagation();
               if (window.confirm(`Xóa thành viên "${member.fullName}" khỏi gia phả?`)) {
                 onDelete(member.id);
               }
@@ -170,7 +258,7 @@ export const FamilyMemberNode: React.FC<FamilyMemberNodeProps> = memo(({
             title="Xóa thành viên"
             className="p-1 rounded-md hover:bg-rose-500/10 text-muted-foreground hover:text-rose-600 transition-colors cursor-pointer"
           >
-            <Trash2 className="w-3 h-3" />
+            <Trash2 className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
@@ -234,6 +322,38 @@ export const FamilyMemberNode: React.FC<FamilyMemberNodeProps> = memo(({
             <MapPin className="w-2.5 h-2.5 shrink-0 text-amber-500" />
             <span className="truncate">{member.hometown}</span>
           </div>
+        )}
+
+        {/* Banner khi đang xem ruột thịt của người này */}
+        {isBloodlineFocused && onToggleBloodline && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleBloodline(member.id);
+            }}
+            className="w-full py-1 px-2 rounded-xl bg-blue-600/15 hover:bg-blue-600/25 text-blue-700 dark:text-blue-300 border border-blue-500/30 text-[10px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs mt-1.5"
+            title="Bấm để tắt chế độ lọc ruột thịt và hiển thị lại toàn bộ gia phả"
+          >
+            <EyeOff className="w-3 h-3 text-blue-600 shrink-0" />
+            <span className="truncate">Đang lọc ruột thịt (Bấm để hiện tất cả)</span>
+          </button>
+        )}
+
+        {/* Banner khi đang ẩn con cháu bên dưới */}
+        {isCollapsed && onToggleCollapse && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleCollapse(member.id);
+            }}
+            className="w-full py-1 px-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[10px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs mt-1.5"
+            title="Bấm vào để hiển thị lại toàn bộ con cháu bên dưới"
+          >
+            <Eye className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span className="truncate">Đang ẩn {descendantCount ? `${descendantCount} ` : ''}người bên dưới (Bấm để hiện)</span>
+          </button>
         )}
       </div>
 

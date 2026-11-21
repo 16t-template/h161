@@ -35,6 +35,15 @@ export const genealogyService = {
             genealogyService.saveMembers(empMembers);
             return empMembers;
           }
+
+          // Chuẩn hóa và đồng bộ thế hệ gia phả:
+          // - Vợ chồng luôn ngang hàng (cùng đời, cùng Y)
+          // - Hơn 1 đời thì cách đúng 1 dòng: gen(Con) = gen(Cha/Mẹ) + 1, không bao giờ để Cha/Mẹ cách con 2 đời (nhảy cóc Đời 1 xuống Đời 3)
+          const wasNormalized = genealogyService.normalizeAllMembers(parsed);
+          if (wasNormalized) {
+            genealogyService.saveMembers(parsed);
+          }
+
           return parsed;
         }
       }
@@ -167,6 +176,202 @@ export const genealogyService = {
     return members;
   },
 
+  // Chuẩn hóa và đồng bộ thế hệ gia phả:
+  // 1. Lan truyền ngược từ con cái lên cha/mẹ:
+  //    Cha/Mẹ bắt buộc phải ở thế hệ ngay trước con (gen Cha/Mẹ = gen Con - 1, hơn 1 đời thì cách đúng 1 dòng)
+  // 2. Lan truyền xuôi từ cha/mẹ xuống con cái:
+  //    Con cái bắt buộc phải ở thế hệ ngay sau cha mẹ (gen Con = max(Cha, Mẹ) + 1)
+  // 3. Đồng bộ vợ chồng:
+  //    Vợ chồng bắt buộc cùng đời thế hệ (gen A === gen B) và cùng hàng ngang tọa độ Y
+  normalizeAllMembers: (members: FamilyMember[]): boolean => {
+    let changed = false;
+    let iterations = 0;
+    while (iterations < 30) {
+      let iterChanged = false;
+      iterations++;
+
+      // 1. Lan truyền ngược: Con cái kéo Cha/Mẹ lên đời tương ứng (hơn 1 đời thì cách đúng 1 dòng)
+      members.forEach((child) => {
+        const childGen = child.generation || 1;
+        if (childGen > 1) {
+          const targetParentGen = childGen - 1;
+
+          if (child.fatherId) {
+            const father = members.find((m) => m.id === child.fatherId);
+            if (father && (father.generation || 1) < targetParentGen) {
+              father.generation = targetParentGen;
+              // Nếu Y của cha cách xa hơn 1 dòng so với con (> 270px), đưa cha về đúng 1 dòng trên con
+              if (child.y - father.y > 270) {
+                father.y = child.y - 270;
+              }
+              iterChanged = true;
+              changed = true;
+            }
+          }
+
+          if (child.motherId) {
+            const mother = members.find((m) => m.id === child.motherId);
+            if (mother && (mother.generation || 1) < targetParentGen) {
+              mother.generation = targetParentGen;
+              // Nếu Y của mẹ cách xa hơn 1 dòng so với con (> 270px), đưa mẹ về đúng 1 dòng trên con
+              if (child.y - mother.y > 270) {
+                mother.y = child.y - 270;
+              }
+              iterChanged = true;
+              changed = true;
+            }
+          }
+        }
+      });
+
+      // 2. Lan truyền xuôi: Cha/Mẹ kéo Con cái xuống đời tương ứng
+      members.forEach((child) => {
+        let maxParentGen = 0;
+        let maxParentY = 0;
+        if (child.fatherId) {
+          const father = members.find((m) => m.id === child.fatherId);
+          if (father) {
+            maxParentGen = Math.max(maxParentGen, father.generation || 1);
+            maxParentY = Math.max(maxParentY, father.y);
+          }
+        }
+        if (child.motherId) {
+          const mother = members.find((m) => m.id === child.motherId);
+          if (mother) {
+            maxParentGen = Math.max(maxParentGen, mother.generation || 1);
+            maxParentY = Math.max(maxParentY, mother.y);
+          }
+        }
+
+        if (maxParentGen > 0) {
+          const expectedChildGen = maxParentGen + 1;
+          if ((child.generation || 1) < expectedChildGen) {
+            child.generation = expectedChildGen;
+            iterChanged = true;
+            changed = true;
+          }
+          if (child.y <= maxParentY) {
+            child.y = maxParentY + 270;
+            iterChanged = true;
+            changed = true;
+          }
+        }
+      });
+
+      // 3. Đồng bộ Vợ Chồng: Cùng thế hệ và cùng hàng ngang Y
+      members.forEach((person) => {
+        if (person.spouseIds && person.spouseIds.length > 0) {
+          person.spouseIds.forEach((sId) => {
+            const spouse = members.find((other) => other.id === sId);
+            if (spouse) {
+              const maxGen = Math.max(person.generation || 1, spouse.generation || 1);
+              if ((person.generation || 1) !== maxGen) {
+                person.generation = maxGen;
+                iterChanged = true;
+                changed = true;
+              }
+              if ((spouse.generation || 1) !== maxGen) {
+                spouse.generation = maxGen;
+                iterChanged = true;
+                changed = true;
+              }
+              if (spouse.y !== person.y) {
+                spouse.y = person.y;
+                iterChanged = true;
+                changed = true;
+              }
+            }
+          });
+        }
+      });
+
+      if (!iterChanged) break;
+    }
+
+    // 4. ĐỊNH VỊ TOÀN BỘ HÀNG NGANG THEO 2 NGUYÊN TẮC:
+    // (A) ƯU TIÊN VỢ CHỒNG CÙNG HÀNG: Cùng Y và luôn được xếp cặp kề sát nhau
+    // (B) 1 DÒNG CÁCH ĐỀU NHAU, KHÔNG DÍNH VÀO NHAU (CARD_GAP_X = 60px, STEP = 300px)
+    const CARD_WIDTH = 240;
+    const CARD_GAP_X = 60;
+    const STEP_X = CARD_WIDTH + CARD_GAP_X; // 300px mỗi card
+    const ROW_GAP_Y = 270;
+    const START_Y = 80;
+
+    // Gom các thành viên đã liên kết theo đời thế hệ
+    const byGen: Record<number, FamilyMember[]> = {};
+    members.forEach((m) => {
+      if (!isMemberUnlinked(m)) {
+        const gen = m.generation || 1;
+        if (!byGen[gen]) byGen[gen] = [];
+        byGen[gen].push(m);
+      }
+    });
+
+    Object.keys(byGen).forEach((genKey) => {
+      const gen = Number(genKey);
+      const rowMembers = byGen[gen];
+      const targetY = START_Y + (gen - 1) * ROW_GAP_Y;
+
+      // Đồng bộ Y cho tất cả thành viên trong đời này
+      rowMembers.forEach((m) => {
+        if (m.y !== targetY) {
+          m.y = targetY;
+          changed = true;
+        }
+      });
+
+      // Sắp xếp thứ tự các thành viên trong hàng:
+      // Giữ hướng trái/phải theo x ban đầu, đồng thời ƯU TIÊN VỢ CHỒNG KỀ NHAU
+      const sorted = [...rowMembers].sort((a, b) => (a.x || 0) - (b.x || 0));
+      const ordered: FamilyMember[] = [];
+      const placed = new Set<string>();
+
+      sorted.forEach((person) => {
+        if (placed.has(person.id)) return;
+        ordered.push(person);
+        placed.add(person.id);
+
+        if (person.spouseIds) {
+          person.spouseIds.forEach((sId) => {
+            const spouse = sorted.find((s) => s.id === sId);
+            if (spouse && !placed.has(spouse.id)) {
+              ordered.push(spouse);
+              placed.add(spouse.id);
+            }
+          });
+        }
+      });
+
+      // Đảm bảo vợ chồng đi liền kề nhau trên cùng hàng
+      rowMembers.forEach((person) => {
+        if (person.spouseIds) {
+          person.spouseIds.forEach((sId) => {
+            const spouse = rowMembers.find((s) => s.id === sId);
+            if (spouse && Math.abs(spouse.x - person.x) > STEP_X * 1.5) {
+              spouse.x = person.x + STEP_X;
+              changed = true;
+            }
+          });
+        }
+      });
+
+      // Chống chồng đè giữa các thẻ trên cùng 1 hàng:
+      // CHỈ đẩy thẻ khi có va chạm thực tế (next.x < curr.x + STEP_X)
+      // TUYỆT ĐỐI KHÔNG ép lại từ đầu colIdx * STEP_X làm mất vị trí trung tâm cha mẹ
+      const sortedByX = [...rowMembers].sort((a, b) => (a.x || 0) - (b.x || 0));
+      for (let i = 0; i < sortedByX.length - 1; i++) {
+        const curr = sortedByX[i];
+        const next = sortedByX[i + 1];
+        if (next.x < curr.x + STEP_X) {
+          next.x = curr.x + STEP_X;
+          changed = true;
+        }
+      }
+    });
+
+    return changed;
+  },
+
   // Đồng bộ quan hệ 2 chiều giữa các thành viên
   syncTwoWayRelationships: (members: FamilyMember[], current: FamilyMember): void => {
     // 1. Nếu có Cha -> thêm current vào childrenIds của Cha
@@ -192,6 +397,7 @@ export const genealogyService = {
     }
 
     // 3. Nếu có Vợ/Chồng -> thêm current vào spouseIds của người kia
+    // ĐỒNG BỘ: VỢ CHỒNG BẮT BUỘC NGANG HÀNG NHAU (cùng generation và cùng Y)
     if (current.spouseIds && current.spouseIds.length > 0) {
       current.spouseIds.forEach((sId) => {
         const spouse = members.find((m) => m.id === sId);
@@ -200,6 +406,11 @@ export const genealogyService = {
           if (!spouse.spouseIds.includes(current.id)) {
             spouse.spouseIds.push(current.id);
           }
+          // Vợ chồng cùng thế hệ và cùng hàng ngang
+          const maxGen = Math.max(current.generation || 1, spouse.generation || 1);
+          current.generation = maxGen;
+          spouse.generation = maxGen;
+          spouse.y = current.y;
         }
       });
     }
@@ -217,13 +428,17 @@ export const genealogyService = {
         }
       });
     }
+
+    // 5. Chuẩn hóa lại toàn bộ thế hệ gia phả (hơn 1 đời thì cách đúng 1 dòng)
+    genealogyService.normalizeAllMembers(members);
   },
 
   // Thêm nhanh người thân từ nút trên node (Cha, Mẹ, Vợ/Chồng, Con)
   addRelative: (
     fromMemberId: string,
     relationType: RelationshipType,
-    relativeData: Partial<FamilyMember>
+    relativeData: Partial<FamilyMember>,
+    coParentId?: string
   ): FamilyMember | null => {
     const members = genealogyService.getMembers();
     const fromMember = members.find((m) => m.id === fromMemberId);
@@ -240,13 +455,16 @@ export const genealogyService = {
 
     if (relationType === 'father') {
       gender = 'male';
-      generation = Math.max(1, fromMember.generation - 1);
+      generation = Math.max(1, (fromMember.generation || 2) - 1);
       x = fromMember.x - 130;
       y = fromMember.y - 270;
       childrenIds.push(fromMember.id);
+      if (fromMember.motherId) {
+        spouseIds.push(fromMember.motherId);
+      }
     } else if (relationType === 'mother') {
       gender = 'female';
-      generation = Math.max(1, fromMember.generation - 1);
+      generation = Math.max(1, (fromMember.generation || 2) - 1);
       x = fromMember.x + 130;
       y = fromMember.y - 270;
       childrenIds.push(fromMember.id);
@@ -257,7 +475,7 @@ export const genealogyService = {
     } else if (relationType === 'spouse') {
       gender = fromMember.gender === 'male' ? 'female' : 'male';
       generation = fromMember.generation;
-      x = fromMember.x + 280;
+      x = fromMember.x + 300;
       y = fromMember.y;
       spouseIds.push(fromMember.id);
       // Chia sẻ con cái
@@ -265,24 +483,35 @@ export const genealogyService = {
         childrenIds.push(...fromMember.childrenIds);
       }
     } else if (relationType === 'child') {
-      generation = fromMember.generation + 1;
+      generation = (fromMember.generation || 1) + 1;
       const existingChildrenCount = fromMember.childrenIds?.length || 0;
-      x = fromMember.x + (existingChildrenCount * 260) - 100;
+      x = fromMember.x + (existingChildrenCount * 300) - 100;
       y = fromMember.y + 270;
       if (fromMember.gender === 'male') {
         fatherId = fromMember.id;
-        if (fromMember.spouseIds && fromMember.spouseIds.length > 0) {
-          motherId = fromMember.spouseIds[0];
-        }
+        motherId = coParentId || relativeData.motherId || (fromMember.spouseIds && fromMember.spouseIds.length > 0 ? fromMember.spouseIds[0] : undefined);
       } else {
         motherId = fromMember.id;
-        if (fromMember.spouseIds && fromMember.spouseIds.length > 0) {
-          fatherId = fromMember.spouseIds[0];
-        }
+        fatherId = coParentId || relativeData.fatherId || (fromMember.spouseIds && fromMember.spouseIds.length > 0 ? fromMember.spouseIds[0] : undefined);
       }
     }
 
-    const newMember = genealogyService.addMember({
+    const id = generateId('mem');
+    // Tìm mã lớn nhất
+    let maxNum = 0;
+    members.forEach((m) => {
+      const match = m.code?.match(/GP-(\d+)/);
+      if (match) {
+        const n = parseInt(match[1], 10);
+        if (n > maxNum) maxNum = n;
+      }
+    });
+    const code = relativeData.code || `GP-${String(maxNum + 1).padStart(3, '0')}`;
+
+    const newMember: FamilyMember = {
+      ...relativeData,
+      id,
+      code,
       fullName: relativeData.fullName || `Thành viên mới (${relationType})`,
       gender: gender || 'male',
       generation,
@@ -302,38 +531,80 @@ export const genealogyService = {
       childrenIds,
       x,
       y,
-    });
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
 
     // Cập nhật lại fromMember
     if (relationType === 'father') {
       fromMember.fatherId = newMember.id;
+      if (fromMember.motherId) {
+        const mother = members.find((m) => m.id === fromMember.motherId);
+        if (mother) {
+          if (!mother.spouseIds) mother.spouseIds = [];
+          if (!mother.spouseIds.includes(newMember.id)) mother.spouseIds.push(newMember.id);
+          mother.generation = newMember.generation;
+          mother.y = newMember.y;
+        }
+      }
     } else if (relationType === 'mother') {
       fromMember.motherId = newMember.id;
+      if (fromMember.fatherId) {
+        const father = members.find((m) => m.id === fromMember.fatherId);
+        if (father) {
+          if (!father.spouseIds) father.spouseIds = [];
+          if (!father.spouseIds.includes(newMember.id)) father.spouseIds.push(newMember.id);
+          father.generation = newMember.generation;
+          father.y = newMember.y;
+        }
+      }
     } else if (relationType === 'spouse') {
       if (!fromMember.spouseIds) fromMember.spouseIds = [];
       if (!fromMember.spouseIds.includes(newMember.id)) {
         fromMember.spouseIds.push(newMember.id);
       }
+      newMember.generation = fromMember.generation;
+      newMember.y = fromMember.y;
     } else if (relationType === 'child') {
       if (!fromMember.childrenIds) fromMember.childrenIds = [];
       if (!fromMember.childrenIds.includes(newMember.id)) {
         fromMember.childrenIds.push(newMember.id);
       }
-      // Nếu có vợ/chồng thì thêm vào con của vợ/chồng luôn
-      if (fromMember.spouseIds) {
-        fromMember.spouseIds.forEach((sId) => {
-          const spouse = members.find((m) => m.id === sId);
-          if (spouse) {
-            if (!spouse.childrenIds) spouse.childrenIds = [];
-            if (!spouse.childrenIds.includes(newMember.id)) {
-              spouse.childrenIds.push(newMember.id);
-            }
+
+      // Người cha/mẹ thứ 2 (coParent)
+      const effectiveCoParentId = coParentId || (fromMember.gender === 'male' ? newMember.motherId : newMember.fatherId);
+      if (effectiveCoParentId) {
+        const coParent = members.find((m) => m.id === effectiveCoParentId);
+        if (coParent) {
+          if (!coParent.childrenIds) coParent.childrenIds = [];
+          if (!coParent.childrenIds.includes(newMember.id)) {
+            coParent.childrenIds.push(newMember.id);
           }
-        });
+          // Liên kết vợ chồng giữa fromMember và coParent nếu chưa có
+          if (!fromMember.spouseIds) fromMember.spouseIds = [];
+          if (!fromMember.spouseIds.includes(effectiveCoParentId)) {
+            fromMember.spouseIds.push(effectiveCoParentId);
+          }
+          if (!coParent.spouseIds) coParent.spouseIds = [];
+          if (!coParent.spouseIds.includes(fromMember.id)) {
+            coParent.spouseIds.push(fromMember.id);
+          }
+          // Đồng bộ đời thế hệ và hàng ngang (y) cho vợ chồng
+          const sameGen = Math.max(fromMember.generation || 1, coParent.generation || 1);
+          fromMember.generation = sameGen;
+          coParent.generation = sameGen;
+          coParent.y = fromMember.y;
+        }
       }
     }
 
-    genealogyService.saveMembers(genealogyService.getMembers());
+    // Đưa newMember vào mảng
+    const updated = [...members, newMember];
+    genealogyService.syncTwoWayRelationships(updated, newMember);
+
+    // Tự động sắp xếp sơ đồ chuẩn hóa: Cha mẹ ở giữa con cái, vợ chồng cùng hàng
+    const laidOut = genealogyService.autoLayout(updated);
+    genealogyService.saveMembers(laidOut);
     return newMember;
   },
 
@@ -419,7 +690,7 @@ export const genealogyService = {
     // 3. Sắp xếp các cây ở giữa (Bắt đầu từ x = 420 để chừa khoảng trống cho cột bên trái)
     const START_TREE_X = 420;
     const CARD_WIDTH = 240;
-    const CARD_GAP_X = 40;
+    const CARD_GAP_X = 60;
     const ROW_GAP_Y = 270;
     const TREE_GAP_X = 140;
 
@@ -427,6 +698,8 @@ export const genealogyService = {
 
     trees.forEach((treeMembers) => {
       const treeIds = new Set(treeMembers.map((m) => m.id));
+      const treeMemberMap = new Map<string, FamilyMember>();
+      treeMembers.forEach((m) => treeMemberMap.set(m.id, m));
 
       // Tính bậc thế hệ (generation level) cho các thành viên trong cây
       const levels = new Map<string, number>();
@@ -439,62 +712,95 @@ export const genealogyService = {
       const initialRoots = roots.length > 0 ? roots : [treeMembers[0]];
       initialRoots.forEach((r) => levels.set(r.id, 1));
 
-      // Lan truyền level qua con cái và vợ chồng
+      // Lan truyền level:
+      // QUY TẮC CỐT LÕI: VỢ CHỒNG BẮT BUỘC PHẢI CÙNG THẾ HỆ VÀ CÙNG HÀNG NGANG (level A === level B)
       let changed = true;
       let iterations = 0;
-      while (changed && iterations < 50) {
+      while (changed && iterations < 100) {
         changed = false;
         iterations++;
 
+        // 1. Lan truyền từ Cha/Mẹ sang Con cái: Con = max(Cha, Mẹ) + 1
         treeMembers.forEach((person) => {
-          const personLevel = levels.get(person.id);
+          let maxParentLvl = 0;
+          if (person.fatherId && levels.has(person.fatherId)) {
+            maxParentLvl = Math.max(maxParentLvl, levels.get(person.fatherId)!);
+          }
+          if (person.motherId && levels.has(person.motherId)) {
+            maxParentLvl = Math.max(maxParentLvl, levels.get(person.motherId)!);
+          }
 
-          if (personLevel !== undefined) {
-            // Lan sang con cái
-            if (person.childrenIds) {
-              person.childrenIds.forEach((cId) => {
-                if (treeIds.has(cId)) {
-                  const currentChildLevel = levels.get(cId);
-                  const expectedLevel = personLevel + 1;
-                  if (currentChildLevel === undefined || currentChildLevel < expectedLevel) {
-                    levels.set(cId, expectedLevel);
-                    changed = true;
-                  }
-                }
-              });
-            }
-
-            // Lan sang vợ/chồng (cùng level)
-            if (person.spouseIds) {
-              person.spouseIds.forEach((sId) => {
-                if (treeIds.has(sId)) {
-                  const currentSpouseLevel = levels.get(sId);
-                  if (currentSpouseLevel === undefined) {
-                    levels.set(sId, personLevel);
-                    changed = true;
-                  }
-                }
-              });
-            }
-          } else {
-            // Kiểm tra cha mẹ
-            let parentLevel: number | undefined = undefined;
-            if (person.fatherId && levels.has(person.fatherId)) {
-              parentLevel = levels.get(person.fatherId);
-            }
-            if (person.motherId && levels.has(person.motherId)) {
-              const mLevel = levels.get(person.motherId);
-              if (mLevel !== undefined && (parentLevel === undefined || mLevel > parentLevel)) {
-                parentLevel = mLevel;
-              }
-            }
-            if (parentLevel !== undefined) {
-              levels.set(person.id, parentLevel + 1);
+          if (maxParentLvl > 0) {
+            const expectedChildLevel = maxParentLvl + 1;
+            const currentLevel = levels.get(person.id);
+            if (currentLevel === undefined || currentLevel < expectedChildLevel) {
+              levels.set(person.id, expectedChildLevel);
               changed = true;
             }
           }
         });
+
+        // 2. Lan truyền NGƯỢC từ Con cái lên Cha/Mẹ: Cha/Mẹ = Con - 1
+        // Hơn 1 đời thì cách đúng 1 dòng (không bao giờ để Cha/Mẹ cách con 2 dòng, ví dụ F1 nhảy cóc xuống F3)
+        treeMembers.forEach((person) => {
+          const childLvl = levels.get(person.id);
+          if (childLvl !== undefined && childLvl > 1) {
+            const requiredParentLvl = childLvl - 1;
+
+            if (person.fatherId && treeIds.has(person.fatherId)) {
+              const curFLvl = levels.get(person.fatherId);
+              if (curFLvl === undefined || curFLvl < requiredParentLvl) {
+                levels.set(person.fatherId, requiredParentLvl);
+                changed = true;
+              }
+            }
+
+            if (person.motherId && treeIds.has(person.motherId)) {
+              const curMLvl = levels.get(person.motherId);
+              if (curMLvl === undefined || curMLvl < requiredParentLvl) {
+                levels.set(person.motherId, requiredParentLvl);
+                changed = true;
+              }
+            }
+          }
+        });
+
+        // 3. Đồng bộ Vợ Chồng: level(A) === level(B) = max(level(A), level(B))
+        treeMembers.forEach((person) => {
+          if (person.spouseIds && person.spouseIds.length > 0) {
+            const pLvl = levels.get(person.id);
+            person.spouseIds.forEach((sId) => {
+              if (treeIds.has(sId)) {
+                const sLvl = levels.get(sId);
+                if (pLvl !== undefined || sLvl !== undefined) {
+                  const targetLvl = Math.max(pLvl || 1, sLvl || 1);
+                  if (pLvl !== targetLvl) {
+                    levels.set(person.id, targetLvl);
+                    changed = true;
+                  }
+                  if (sLvl !== targetLvl) {
+                    levels.set(sId, targetLvl);
+                    changed = true;
+                  }
+                }
+              }
+            });
+          }
+        });
       }
+
+      // 3. Đảm bảo 100% mọi cặp vợ chồng đều có level bằng nhau tuyệt đối
+      treeMembers.forEach((person) => {
+        if (person.spouseIds) {
+          person.spouseIds.forEach((sId) => {
+            if (treeIds.has(sId)) {
+              const maxL = Math.max(levels.get(person.id) || 1, levels.get(sId) || 1);
+              levels.set(person.id, maxL);
+              levels.set(sId, maxL);
+            }
+          });
+        }
+      });
 
       // Đảm bảo mọi thành viên trong cây đều có level
       treeMembers.forEach((m) => {
@@ -511,66 +817,425 @@ export const genealogyService = {
       });
       if (minL === Infinity) minL = 1;
 
-      // Gom theo level
-      const byLevel: Record<number, FamilyMember[]> = {};
+      // Chuẩn hóa generation và gán toạ độ Y:
+      // Vợ chồng cùng thế hệ, cùng toạ độ Y
+      // Mỗi đời cách đúng 1 hàng (ROW_GAP_Y = 270)
       treeMembers.forEach((m) => {
         const normLevel = Math.max(1, (levels.get(m.id) || 1) - minL + 1);
         m.generation = normLevel;
-        if (!byLevel[normLevel]) byLevel[normLevel] = [];
-        byLevel[normLevel].push(m);
+        m.y = START_Y + (normLevel - 1) * ROW_GAP_Y;
       });
 
-      const sortedLevels = Object.keys(byLevel)
-        .map(Number)
-        .sort((a, b) => a - b);
+      // -------------------------------------------------------------
+      // BƯỚC B: XÂY DỰNG CÁC HẠT NHÂN GIA ĐÌNH (FAMILY UNITS)
+      // VÀ SẮP XẾP: "CHA MẸ Ở GIỮA CÁC CON. LẤY CON LÀM TRUNG TÂM"
+      // -------------------------------------------------------------
+      interface FamilyUnit {
+        id: string;
+        primary: FamilyMember;
+        spouses: FamilyMember[];
+        children: FamilyUnit[];
+        width: number;
+      }
 
-      // Tính chiều rộng lớn nhất của cây này
-      let maxMembersInLevel = 0;
-      sortedLevels.forEach((lvl) => {
-        if (byLevel[lvl].length > maxMembersInLevel) {
-          maxMembersInLevel = byLevel[lvl].length;
+      // Helper tìm con cái của một cụm cha mẹ
+      const getChildrenOfUnit = (parentIds: string[]): FamilyMember[] => {
+        const res: FamilyMember[] = [];
+        const seen = new Set<string>();
+        const parentIdSet = new Set(parentIds);
+
+        treeMembers.forEach((m) => {
+          if (parentIdSet.has(m.id)) return;
+          const isChild =
+            (m.fatherId && parentIdSet.has(m.fatherId)) ||
+            (m.motherId && parentIdSet.has(m.motherId)) ||
+            parentIds.some((pId) => treeMemberMap.get(pId)?.childrenIds?.includes(m.id));
+
+          if (isChild && !seen.has(m.id)) {
+            seen.add(m.id);
+            res.push(m);
+          }
+        });
+
+        // Sắp xếp các con: ưu tiên theo năm sinh, nếu không có năm sinh thì giữ thứ tự x hiện tại
+        return res.sort((a, b) => (a.birthYear || 0) - (b.birthYear || 0) || (a.x || 0) - (b.x || 0));
+      };
+
+      const visitedInUnits = new Set<string>();
+
+      const buildUnitRecursive = (primary: FamilyMember): FamilyUnit => {
+        visitedInUnits.add(primary.id);
+
+        const spouses: FamilyMember[] = [];
+        if (primary.spouseIds && primary.spouseIds.length > 0) {
+          primary.spouseIds.forEach((sId) => {
+            if (treeIds.has(sId) && !visitedInUnits.has(sId)) {
+              const sp = treeMemberMap.get(sId);
+              if (sp) {
+                visitedInUnits.add(sp.id);
+                spouses.push(sp);
+              }
+            }
+          });
+        }
+
+        const parentIds = [primary.id, ...spouses.map((s) => s.id)];
+        const rawChildren = getChildrenOfUnit(parentIds);
+        const childUnits: FamilyUnit[] = [];
+
+        rawChildren.forEach((child) => {
+          if (!visitedInUnits.has(child.id)) {
+            childUnits.push(buildUnitRecursive(child));
+          }
+        });
+
+        return {
+          id: `unit-${primary.id}`,
+          primary,
+          spouses,
+          children: childUnits,
+          width: 0,
+        };
+      };
+
+      // Tìm các Root units (thành viên không có cha mẹ trong cây này)
+      const rootCandidates = treeMembers.filter((m) => {
+        const hasParent = (m.fatherId && treeIds.has(m.fatherId)) || (m.motherId && treeIds.has(m.motherId));
+        return !hasParent;
+      });
+
+      // Sắp xếp roots theo thế hệ và vị trí x hiện tại
+      rootCandidates.sort((a, b) => (a.generation || 1) - (b.generation || 1) || (a.x || 0) - (b.x || 0));
+
+      const rootUnits: FamilyUnit[] = [];
+      rootCandidates.forEach((r) => {
+        if (!visitedInUnits.has(r.id)) {
+          rootUnits.push(buildUnitRecursive(r));
         }
       });
 
-      const treeWidth = Math.max(
-        CARD_WIDTH,
-        maxMembersInLevel * CARD_WIDTH + (maxMembersInLevel - 1) * CARD_GAP_X
-      );
+      // Nếu còn thành viên nào trong cây chưa vào unit (ví dụ vòng liên kết phụ)
+      treeMembers.forEach((m) => {
+        if (!visitedInUnits.has(m.id)) {
+          rootUnits.push(buildUnitRecursive(m));
+        }
+      });
 
-      // Định vị từng hàng thế hệ trong cây
-      sortedLevels.forEach((lvl) => {
-        const membersInRow = byLevel[lvl];
-        const rowWidth = membersInRow.length * CARD_WIDTH + (membersInRow.length - 1) * CARD_GAP_X;
-        const rowStartX = currentTreeStartX + Math.max(0, (treeWidth - rowWidth) / 2);
-        const rowY = START_Y + (lvl - 1) * ROW_GAP_Y;
+      // -------------------------------------------------------------
+      // BƯỚC C: TÍNH CHIỀU RỘNG BOTTOM-UP CHO TỪNG NHÁNH GIA ĐÌNH
+      // -------------------------------------------------------------
+      const computeUnitWidth = (unit: FamilyUnit): number => {
+        const memberCount = 1 + unit.spouses.length;
+        const parentW = memberCount * CARD_WIDTH + (memberCount - 1) * CARD_GAP_X;
 
-        // Xếp vợ chồng kề nhau
-        const orderedMembers: FamilyMember[] = [];
-        const placed = new Set<string>();
+        if (unit.children.length === 0) {
+          unit.width = parentW;
+          return unit.width;
+        }
 
-        membersInRow.forEach((person) => {
-          if (placed.has(person.id)) return;
-          orderedMembers.push(person);
-          placed.add(person.id);
+        let childrenTotalW = 0;
+        unit.children.forEach((cUnit, idx) => {
+          const cw = computeUnitWidth(cUnit);
+          childrenTotalW += cw;
+          if (idx > 0) childrenTotalW += CARD_GAP_X;
+        });
 
-          if (person.spouseIds) {
-            person.spouseIds.forEach((sId) => {
-              const spouse = membersInRow.find((cand) => cand.id === sId);
-              if (spouse && !placed.has(spouse.id)) {
-                orderedMembers.push(spouse);
-                placed.add(spouse.id);
+        unit.width = Math.max(parentW, childrenTotalW);
+        return unit.width;
+      };
+
+      rootUnits.forEach((ru) => computeUnitWidth(ru));
+
+      // -------------------------------------------------------------
+      // BƯỚC D: ĐẶT VỊ TRÍ TOP-DOWN
+      // NGUYÊN TẮC: "CHA MẸ Ở GIỮA CÁC CON. LẤY CON LÀM TRUNG TÂM"
+      // -------------------------------------------------------------
+      const layoutUnitRecursive = (unit: FamilyUnit, startX: number) => {
+        const memberCount = 1 + unit.spouses.length;
+        const parentW = memberCount * CARD_WIDTH + (memberCount - 1) * CARD_GAP_X;
+
+        if (unit.children.length === 0) {
+          // Không có con: Xếp cha mẹ liền kề nhau
+          const allMembers = [unit.primary, ...unit.spouses];
+          // Nếu có 1 nam 1 nữ: xếp Nam bên trái, Nữ bên phải
+          if (allMembers.length === 2) {
+            const male = allMembers.find((m) => m.gender === 'male');
+            const female = allMembers.find((m) => m.gender === 'female');
+            if (male && female) {
+              male.x = Math.round(startX);
+              female.x = Math.round(startX + CARD_WIDTH + CARD_GAP_X);
+              return;
+            }
+          }
+          allMembers.forEach((m, idx) => {
+            m.x = Math.round(startX + idx * (CARD_WIDTH + CARD_GAP_X));
+          });
+          return;
+        }
+
+        // Có con: Tính tổng chiều rộng của các con
+        let childrenTotalW = 0;
+        unit.children.forEach((cUnit, idx) => {
+          childrenTotalW += cUnit.width;
+          if (idx > 0) childrenTotalW += CARD_GAP_X;
+        });
+
+        // Nếu cha mẹ rộng hơn con (ví dụ 1 con duy nhất): con căn giữa dưới cha mẹ
+        // Nếu các con rộng hơn cha mẹ: con dàn đều từ startX
+        const childrenStartX = childrenTotalW < parentW
+          ? startX + (parentW - childrenTotalW) / 2
+          : startX;
+
+        // Đặt vị trí đệ quy cho từng nhánh con
+        let curChildX = childrenStartX;
+        unit.children.forEach((cUnit) => {
+          layoutUnitRecursive(cUnit, curChildX);
+          curChildX += cUnit.width + CARD_GAP_X;
+        });
+
+        // TÂM TRUNG TÂM CỦA CÁC CON:
+        // Lấy mép trái của con đầu tiên và mép phải của con cuối cùng
+        const firstChildUnit = unit.children[0];
+        const lastChildUnit = unit.children[unit.children.length - 1];
+
+        const firstChildLeft = Math.min(
+          firstChildUnit.primary.x,
+          ...firstChildUnit.spouses.map((s) => s.x)
+        );
+        const lastChildRight = Math.max(
+          firstChildUnit.primary.x + CARD_WIDTH,
+          lastChildUnit.primary.x + CARD_WIDTH,
+          ...lastChildUnit.spouses.map((s) => s.x + CARD_WIDTH)
+        );
+
+        const childrenCenter = (firstChildLeft + lastChildRight) / 2;
+
+        // ĐẶT CHA MẸ VÀO CHÍNH GIỮA CÁC CON:
+        // Tâm cha mẹ trùng khớp với childrenCenter
+        const parentLeft = Math.round(childrenCenter - parentW / 2);
+
+        const allParents = [unit.primary, ...unit.spouses];
+        if (allParents.length === 2) {
+          const male = allParents.find((m) => m.gender === 'male');
+          const female = allParents.find((m) => m.gender === 'female');
+          if (male && female) {
+            male.x = parentLeft;
+            female.x = parentLeft + CARD_WIDTH + CARD_GAP_X;
+            return;
+          }
+        }
+        allParents.forEach((m, idx) => {
+          m.x = parentLeft + idx * (CARD_WIDTH + CARD_GAP_X);
+        });
+      };
+
+      // Đặt các root units cạnh nhau
+      let curRootX = currentTreeStartX;
+      rootUnits.forEach((ru) => {
+        layoutUnitRecursive(ru, curRootX);
+        curRootX += ru.width + CARD_GAP_X * 2;
+      });
+
+      // -------------------------------------------------------------
+      // BƯỚC E: CHỐNG CHỒNG ĐÈ (ANTI-COLLISION) TRÊN TỪNG THẾ HỆ
+      // Quét từng hàng, nếu có 2 thẻ gần hơn CARD_GAP_X thì dịch chuyển
+      // thẻ bên phải và toàn bộ con cháu của nó sang phải
+      // -------------------------------------------------------------
+      // Helper lấy toàn bộ con cháu của một người
+      const getDescendantsOf = (rootId: string): Set<string> => {
+        const desc = new Set<string>();
+        const q: string[] = [rootId];
+        while (q.length > 0) {
+          const cid = q.shift()!;
+          treeMembers.forEach((m) => {
+            if (m.fatherId === cid || m.motherId === cid || treeMemberMap.get(cid)?.childrenIds?.includes(m.id)) {
+              if (!desc.has(m.id)) {
+                desc.add(m.id);
+                q.push(m.id);
+                if (m.spouseIds) {
+                  m.spouseIds.forEach((spId) => {
+                    if (treeIds.has(spId) && !desc.has(spId)) {
+                      desc.add(spId);
+                      q.push(spId);
+                    }
+                  });
+                }
               }
+            }
+          });
+        }
+        return desc;
+      };
+
+      const byGen: Record<number, FamilyMember[]> = {};
+      treeMembers.forEach((m) => {
+        const g = m.generation || 1;
+        if (!byGen[g]) byGen[g] = [];
+        byGen[g].push(m);
+      });
+
+      const sortedGenNums = Object.keys(byGen).map(Number).sort((a, b) => a - b);
+      sortedGenNums.forEach((g) => {
+        const row = byGen[g].sort((a, b) => a.x - b.x);
+        for (let i = 0; i < row.length - 1; i++) {
+          const curr = row[i];
+          const next = row[i + 1];
+          const minNextX = curr.x + CARD_WIDTH + CARD_GAP_X;
+          if (next.x < minNextX) {
+            const shift = minNextX - next.x;
+            next.x += shift;
+
+            // Dịch con cháu của next theo để không bị lệch tâm
+            const nextDescendants = getDescendantsOf(next.id);
+            nextDescendants.forEach((dId) => {
+              const dMem = treeMemberMap.get(dId);
+              if (dMem) dMem.x += shift;
+            });
+
+            // Nếu next có vợ/chồng cùng hàng chưa được dịch
+            if (next.spouseIds) {
+              next.spouseIds.forEach((sId) => {
+                const sp = treeMemberMap.get(sId);
+                if (sp && sp.generation === g && sp.x < next.x + CARD_WIDTH + CARD_GAP_X) {
+                  sp.x += shift;
+                }
+              });
+            }
+          }
+        }
+      });
+
+      // -------------------------------------------------------------
+      // BƯỚC F: ĐỊNH VỊ VÀ CĂN TÂM CHA MẸ THEO VỊ TRÍ CỦA CÁC CON (BOTTOM-UP)
+      // Mọi cặp cha mẹ đều được đặt trực tiếp ngay phía trên các con của họ,
+      // theo đúng thứ tự trái-phải của các cụm con cái bên dưới
+      // -------------------------------------------------------------
+      const allGensDesc = [...sortedGenNums].sort((a, b) => b - a);
+      allGensDesc.forEach((g) => {
+        const parentsInGen = treeMembers.filter((m) => (m.generation || 1) === g);
+        const processedCouples = new Set<string>();
+
+        interface ParentPlacement {
+          parent: FamilyMember;
+          spouses: FamilyMember[];
+          coupleWidth: number;
+          idealLeft: number;
+          hasChildren: boolean;
+        }
+
+        const placements: ParentPlacement[] = [];
+
+        parentsInGen.forEach((parent) => {
+          const coupleKey = [parent.id, ...(parent.spouseIds || [])].sort().join('--');
+          if (processedCouples.has(coupleKey)) return;
+          processedCouples.add(coupleKey);
+
+          const spouses = (parent.spouseIds || [])
+            .map((sId) => treeMemberMap.get(sId))
+            .filter(Boolean) as FamilyMember[];
+          const allParentIds = [parent.id, ...spouses.map((s) => s.id)];
+          const rawChildren = getChildrenOfUnit(allParentIds);
+
+          const memberCount = allParentIds.length;
+          const coupleWidth = memberCount * CARD_WIDTH + (memberCount - 1) * CARD_GAP_X;
+
+          if (rawChildren.length > 0) {
+            // Lọc cụm con cái chính:
+            // Nếu có con cái kết hôn sang nhánh gia đình khác ở xa (> 600px),
+            // chỉ căn tâm cha mẹ theo cụm con cái chính của dòng họ này
+            const sortedChildren = [...rawChildren].sort((a, b) => a.x - b.x);
+            let targetChildren = sortedChildren;
+
+            if (sortedChildren.length > 2) {
+              const clusters: FamilyMember[][] = [];
+              let curCluster: FamilyMember[] = [sortedChildren[0]];
+              for (let i = 1; i < sortedChildren.length; i++) {
+                if (sortedChildren[i].x - sortedChildren[i - 1].x > 600) {
+                  clusters.push(curCluster);
+                  curCluster = [sortedChildren[i]];
+                } else {
+                  curCluster.push(sortedChildren[i]);
+                }
+              }
+              clusters.push(curCluster);
+              // Lấy cụm có đông thành viên nhất
+              clusters.sort((a, b) => b.length - a.length);
+              targetChildren = clusters[0];
+            }
+
+            let minChildX = Infinity;
+            let maxChildX = -Infinity;
+            targetChildren.forEach((c) => {
+              if (c.x < minChildX) minChildX = c.x;
+              if (c.x > maxChildX) maxChildX = c.x;
+              if (c.spouseIds) {
+                c.spouseIds.forEach((sId) => {
+                  const sp = treeMemberMap.get(sId);
+                  if (sp && sp.generation === c.generation) {
+                    if (sp.x < minChildX) minChildX = sp.x;
+                    if (sp.x > maxChildX) maxChildX = sp.x;
+                  }
+                });
+              }
+            });
+
+            const actualChildrenCenter = (minChildX + maxChildX + CARD_WIDTH) / 2;
+            const idealLeft = Math.round(actualChildrenCenter - coupleWidth / 2);
+            placements.push({
+              parent,
+              spouses,
+              coupleWidth,
+              idealLeft,
+              hasChildren: true,
+            });
+          } else {
+            // Không có con: Giữ vị trí hiện tại
+            placements.push({
+              parent,
+              spouses,
+              coupleWidth,
+              idealLeft: parent.x,
+              hasChildren: false,
             });
           }
         });
 
-        orderedMembers.forEach((m, colIdx) => {
-          m.x = Math.round(rowStartX + colIdx * (CARD_WIDTH + CARD_GAP_X));
-          m.y = rowY;
+        // Sắp xếp các cụm cha mẹ trên hàng g theo idealLeft (từ trái qua phải theo đúng dàn con)
+        placements.sort((a, b) => a.idealLeft - b.idealLeft);
+
+        // Đặt vị trí chống va chạm: đảm bảo không ai đè lên ai
+        let minAllowableX = currentTreeStartX;
+        placements.forEach((item) => {
+          const finalX = Math.max(item.idealLeft, minAllowableX);
+
+          const allP = [item.parent, ...item.spouses];
+          if (allP.length === 2) {
+            const male = allP.find((m) => m.gender === 'male');
+            const female = allP.find((m) => m.gender === 'female');
+            if (male && female) {
+              male.x = finalX;
+              female.x = finalX + CARD_WIDTH + CARD_GAP_X;
+            } else {
+              allP.forEach((m, idx) => {
+                m.x = finalX + idx * (CARD_WIDTH + CARD_GAP_X);
+              });
+            }
+          } else {
+            allP.forEach((m, idx) => {
+              m.x = finalX + idx * (CARD_WIDTH + CARD_GAP_X);
+            });
+          }
+
+          minAllowableX = finalX + item.coupleWidth + CARD_GAP_X;
         });
       });
 
-      currentTreeStartX += treeWidth + TREE_GAP_X;
+      // Cập nhật currentTreeStartX cho cây tiếp theo
+      let maxTreeX = 0;
+      treeMembers.forEach((m) => {
+        if (m.x + CARD_WIDTH > maxTreeX) maxTreeX = m.x + CARD_WIDTH;
+      });
+      currentTreeStartX = Math.max(currentTreeStartX + 500, maxTreeX + TREE_GAP_X);
     });
 
     genealogyService.saveMembers(updated);

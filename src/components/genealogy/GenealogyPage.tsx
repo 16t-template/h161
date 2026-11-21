@@ -85,16 +85,19 @@ export const GenealogyPage: React.FC<GenealogyPageProps> = ({ onBack }) => {
   // Confirm Quick Add New
   const handleConfirmQuickAddNew = (relativeData: Partial<FamilyMember>) => {
     if (!quickAddState.fromMemberId) return;
+    const fromMember = members.find((m) => m.id === quickAddState.fromMemberId);
+    const coParentId = fromMember?.gender === 'male' ? relativeData.motherId : relativeData.fatherId;
     genealogyService.addRelative(
       quickAddState.fromMemberId,
       quickAddState.relationType,
-      relativeData
+      relativeData,
+      coParentId
     );
     setMembers(genealogyService.getMembers());
   };
 
   // Confirm Quick Link Existing
-  const handleConfirmQuickLinkExisting = (targetMemberId: string) => {
+  const handleConfirmQuickLinkExisting = (targetMemberId: string, coParentId?: string) => {
     if (!quickAddState.fromMemberId) return;
     const fromMember = members.find((m) => m.id === quickAddState.fromMemberId);
     if (!fromMember) return;
@@ -103,25 +106,119 @@ export const GenealogyPage: React.FC<GenealogyPageProps> = ({ onBack }) => {
 
     if (quickAddState.relationType === 'father') {
       fromMember.fatherId = targetMemberId;
-      if (targetMember && targetMember.gender !== 'male') targetMember.gender = 'male';
+      if (targetMember) {
+        targetMember.gender = 'male';
+        targetMember.generation = Math.max(1, (fromMember.generation || 2) - 1);
+        targetMember.y = fromMember.y - 270;
+        targetMember.x = fromMember.x - 130;
+        if (!targetMember.childrenIds) targetMember.childrenIds = [];
+        if (!targetMember.childrenIds.includes(fromMember.id)) {
+          targetMember.childrenIds.push(fromMember.id);
+        }
+        if (fromMember.motherId) {
+          const mother = members.find((m) => m.id === fromMember.motherId);
+          if (mother) {
+            if (!targetMember.spouseIds) targetMember.spouseIds = [];
+            if (!targetMember.spouseIds.includes(mother.id)) targetMember.spouseIds.push(mother.id);
+            if (!mother.spouseIds) mother.spouseIds = [];
+            if (!mother.spouseIds.includes(targetMember.id)) mother.spouseIds.push(targetMember.id);
+            targetMember.generation = mother.generation;
+            targetMember.y = mother.y;
+          }
+        }
+      }
     } else if (quickAddState.relationType === 'mother') {
       fromMember.motherId = targetMemberId;
-      if (targetMember && targetMember.gender !== 'female') targetMember.gender = 'female';
+      if (targetMember) {
+        targetMember.gender = 'female';
+        targetMember.generation = Math.max(1, (fromMember.generation || 2) - 1);
+        targetMember.y = fromMember.y - 270;
+        targetMember.x = fromMember.x + 130;
+        if (!targetMember.childrenIds) targetMember.childrenIds = [];
+        if (!targetMember.childrenIds.includes(fromMember.id)) {
+          targetMember.childrenIds.push(fromMember.id);
+        }
+        if (fromMember.fatherId) {
+          const father = members.find((m) => m.id === fromMember.fatherId);
+          if (father) {
+            if (!targetMember.spouseIds) targetMember.spouseIds = [];
+            if (!targetMember.spouseIds.includes(father.id)) targetMember.spouseIds.push(father.id);
+            if (!father.spouseIds) father.spouseIds = [];
+            if (!father.spouseIds.includes(targetMember.id)) father.spouseIds.push(targetMember.id);
+            targetMember.generation = father.generation;
+            targetMember.y = father.y;
+          }
+        }
+      }
     } else if (quickAddState.relationType === 'spouse') {
       if (!fromMember.spouseIds) fromMember.spouseIds = [];
       if (!fromMember.spouseIds.includes(targetMemberId)) {
         fromMember.spouseIds.push(targetMemberId);
       }
+      if (targetMember) {
+        if (!targetMember.spouseIds) targetMember.spouseIds = [];
+        if (!targetMember.spouseIds.includes(fromMember.id)) {
+          targetMember.spouseIds.push(fromMember.id);
+        }
+        // VỢ CHỒNG BẮT BUỘC NGANG HÀNG NHAU (cùng generation và cùng Y)
+        const sameGen = Math.max(fromMember.generation || 1, targetMember.generation || 1);
+        fromMember.generation = sameGen;
+        targetMember.generation = sameGen;
+        targetMember.y = fromMember.y;
+        if (Math.abs(targetMember.x - fromMember.x) < 220 || targetMember.x < 220) {
+          targetMember.x = fromMember.x + 280;
+        }
+      }
     } else if (quickAddState.relationType === 'child') {
-      if (!fromMember.childrenIds) fromMember.childrenIds = [];
-      if (!fromMember.childrenIds.includes(targetMemberId)) {
-        fromMember.childrenIds.push(targetMemberId);
+      if (targetMember) {
+        if (fromMember.gender === 'female') {
+          targetMember.motherId = fromMember.id;
+          if (coParentId) targetMember.fatherId = coParentId;
+        } else {
+          targetMember.fatherId = fromMember.id;
+          if (coParentId) targetMember.motherId = coParentId;
+        }
+
+        if (!fromMember.childrenIds) fromMember.childrenIds = [];
+        if (!fromMember.childrenIds.includes(targetMemberId)) {
+          fromMember.childrenIds.push(targetMemberId);
+        }
+
+        if (coParentId) {
+          const coParent = members.find((m) => m.id === coParentId);
+          if (coParent) {
+            if (!coParent.childrenIds) coParent.childrenIds = [];
+            if (!coParent.childrenIds.includes(targetMemberId)) {
+              coParent.childrenIds.push(targetMemberId);
+            }
+            if (!fromMember.spouseIds) fromMember.spouseIds = [];
+            if (!fromMember.spouseIds.includes(coParent.id)) {
+              fromMember.spouseIds.push(coParent.id);
+            }
+            if (!coParent.spouseIds) coParent.spouseIds = [];
+            if (!coParent.spouseIds.includes(fromMember.id)) {
+              coParent.spouseIds.push(fromMember.id);
+            }
+            // VỢ CHỒNG BẮT BUỘC NGANG HÀNG NHAU
+            const spouseGen = Math.max(fromMember.generation || 1, coParent.generation || 1);
+            fromMember.generation = spouseGen;
+            coParent.generation = spouseGen;
+            coParent.y = fromMember.y;
+          }
+        }
+
+        targetMember.generation = (fromMember.generation || 1) + 1;
+        targetMember.y = fromMember.y + 270;
+        if (targetMember.x < 220) {
+          const count = fromMember.childrenIds.length;
+          targetMember.x = fromMember.x + (count - 1) * 260 - 50;
+        }
       }
     }
 
     genealogyService.syncTwoWayRelationships(members, fromMember);
-    genealogyService.saveMembers(members);
-    setMembers([...members]);
+    const laidOut = genealogyService.autoLayout(members);
+    setMembers([...laidOut]);
   };
 
   // Switch to canvas and focus member
@@ -248,7 +345,9 @@ export const GenealogyPage: React.FC<GenealogyPageProps> = ({ onBack }) => {
           <FamilyWorkflowCanvas
             members={members}
             onMembersChange={handleMembersChange}
-            onSelectMember={(m) => handleEditMember(m)}
+            onSelectMember={(_m) => {
+              // Chỉ chọn/highlight thành viên trên canvas, KHÔNG mở popup sửa (chỉ mở khi bấm nút bút sửa)
+            }}
             onEditMember={handleEditMember}
             onDeleteMember={handleDeleteMember}
             onQuickAdd={handleQuickAdd}

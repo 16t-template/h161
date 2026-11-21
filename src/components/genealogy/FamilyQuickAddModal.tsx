@@ -1,5 +1,5 @@
-import React, { useState, useMemo } from 'react';
-import { X, UserPlus, Link2, Search, Check, CheckCircle2 } from 'lucide-react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { X, UserPlus, Link2, Search, Check, CheckCircle2, Heart } from 'lucide-react';
 import { FamilyMember, RelationshipType, Gender } from '../../types/genealogy';
 
 interface FamilyQuickAddModalProps {
@@ -9,7 +9,7 @@ interface FamilyQuickAddModalProps {
   allMembers: FamilyMember[];
   onClose: () => void;
   onSubmitNew: (relativeData: Partial<FamilyMember>) => void;
-  onLinkExisting: (targetMemberId: string) => void;
+  onLinkExisting: (targetMemberId: string, coParentId?: string) => void;
 }
 
 export const FamilyQuickAddModal: React.FC<FamilyQuickAddModalProps> = ({
@@ -44,6 +44,26 @@ export const FamilyQuickAddModal: React.FC<FamilyQuickAddModalProps> = ({
   const [hometown, setHometown] = useState(fromMember.hometown || '');
   const [bio, setBio] = useState('');
 
+  // State chọn Cha/Mẹ thứ 2 (co-parent) khi thêm con cái
+  const [coParentId, setCoParentId] = useState<string>(() => {
+    if (relationType === 'child' && fromMember.spouseIds && fromMember.spouseIds.length > 0) {
+      return fromMember.spouseIds[0];
+    }
+    return '';
+  });
+
+  // Reset khi đổi người hoặc mở modal
+  useEffect(() => {
+    if (relationType === 'child' && fromMember.spouseIds && fromMember.spouseIds.length > 0) {
+      setCoParentId(fromMember.spouseIds[0]);
+    } else {
+      setCoParentId('');
+    }
+    setSearchExistingName('');
+    setSelectedExistingId('');
+    setShowAllCandidates(false);
+  }, [isOpen, fromMember, relationType]);
+
   // State cho tìm kiếm và gợi ý ở Tab "Chọn người có sẵn"
   const [searchExistingName, setSearchExistingName] = useState('');
   const [selectedExistingId, setSelectedExistingId] = useState('');
@@ -61,6 +81,22 @@ export const FamilyQuickAddModal: React.FC<FamilyQuickAddModalProps> = ({
         return 'Thêm Con cái cho';
     }
   };
+
+  // Danh sách vợ/chồng đã kết nối của fromMember
+  const existingSpouses = useMemo(() => {
+    if (!fromMember.spouseIds || fromMember.spouseIds.length === 0) return [];
+    return allMembers.filter((m) => fromMember.spouseIds?.includes(m.id));
+  }, [allMembers, fromMember.spouseIds]);
+
+  // Các thành viên khác có thể chọn làm cha/mẹ thứ 2 (co-parent)
+  const otherCoParentCandidates = useMemo(() => {
+    return allMembers.filter((m) => {
+      if (m.id === fromMember.id) return false;
+      if (fromMember.spouseIds?.includes(m.id)) return false;
+      if (m.id === selectedExistingId) return false;
+      return true;
+    });
+  }, [allMembers, fromMember.id, fromMember.spouseIds, selectedExistingId]);
 
   const availableToLink = useMemo(() => {
     return allMembers.filter((m) => {
@@ -101,6 +137,19 @@ export const FamilyQuickAddModal: React.FC<FamilyQuickAddModalProps> = ({
     e.preventDefault();
     if (!fullName.trim()) return;
 
+    let targetMotherId: string | undefined = undefined;
+    let targetFatherId: string | undefined = undefined;
+
+    if (relationType === 'child') {
+      if (fromMember.gender === 'female') {
+        targetMotherId = fromMember.id;
+        targetFatherId = coParentId || undefined;
+      } else {
+        targetFatherId = fromMember.id;
+        targetMotherId = coParentId || undefined;
+      }
+    }
+
     onSubmitNew({
       fullName: fullName.trim(),
       gender,
@@ -108,6 +157,8 @@ export const FamilyQuickAddModal: React.FC<FamilyQuickAddModalProps> = ({
       isAlive,
       hometown: hometown.trim() || undefined,
       bio: bio.trim() || undefined,
+      motherId: targetMotherId,
+      fatherId: targetFatherId,
     });
     onClose();
   };
@@ -126,7 +177,7 @@ export const FamilyQuickAddModal: React.FC<FamilyQuickAddModalProps> = ({
       }
     }
 
-    onLinkExisting(selectedExistingId);
+    onLinkExisting(selectedExistingId, coParentId || undefined);
     onClose();
   };
 
@@ -278,6 +329,51 @@ export const FamilyQuickAddModal: React.FC<FamilyQuickAddModalProps> = ({
                 className="w-full p-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary resize-none"
               />
             </div>
+
+            {/* Lựa chọn Cha/Mẹ thứ 2 khi thêm con (vợ chồng cùng hàng) */}
+            {relationType === 'child' && (
+              <div className="space-y-1 p-2.5 rounded-xl border border-rose-500/30 bg-rose-500/5">
+                <label className="text-xs font-semibold text-foreground flex items-center justify-between">
+                  <span className="flex items-center gap-1.5">
+                    <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
+                    <span>{fromMember.gender === 'female' ? 'Chọn Cha cho con:' : 'Chọn Mẹ cho con:'}</span>
+                  </span>
+                  <span className="text-[10px] text-muted-foreground font-normal">
+                    (Vợ chồng sẽ ngang hàng nhau)
+                  </span>
+                </label>
+                <select
+                  value={coParentId}
+                  onChange={(e) => setCoParentId(e.target.value)}
+                  className="w-full h-9 px-3 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-medium cursor-pointer"
+                >
+                  <option value="">-- Để trống / Chưa xác định {fromMember.gender === 'female' ? 'cha' : 'mẹ'} --</option>
+                  {existingSpouses.length > 0 && (
+                    <optgroup label="❤️ Vợ/Chồng đã kết nối">
+                      {existingSpouses.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          ❤️ {s.fullName} ({s.gender === 'female' ? 'Vợ' : 'Chồng'} - Đời F{s.generation || 1})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {otherCoParentCandidates.length > 0 && (
+                    <optgroup label="Các thành viên khác">
+                      {otherCoParentCandidates.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.fullName} ({m.gender === 'female' ? 'Nữ' : 'Nam'} - Đời F{m.generation || 1})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+                {coParentId && (
+                  <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium pt-0.5">
+                    ✓ Con sẽ nhận {fromMember.fullName} và {allMembers.find((m) => m.id === coParentId)?.fullName} làm cha mẹ.
+                  </p>
+                )}
+              </div>
+            )}
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
               <button
@@ -549,9 +645,58 @@ export const FamilyQuickAddModal: React.FC<FamilyQuickAddModalProps> = ({
                             : 'Chồng'
                           : 'Con'}{' '}
                         của {fromMember.fullName}
+                        {relationType === 'child' && coParentId
+                          ? ` & ${allMembers.find((m) => m.id === coParentId)?.fullName}`
+                          : ''}
                       </p>
                     </div>
                   </div>
+                </div>
+              )}
+
+              {/* Lựa chọn Cha/Mẹ thứ 2 khi thêm con (vợ chồng cùng hàng) */}
+              {relationType === 'child' && (
+                <div className="space-y-1 p-2.5 rounded-xl border border-rose-500/30 bg-rose-500/5">
+                  <label className="text-xs font-semibold text-foreground flex items-center justify-between">
+                    <span className="flex items-center gap-1.5">
+                      <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
+                      <span>{fromMember.gender === 'female' ? 'Chọn Cha cho con:' : 'Chọn Mẹ cho con:'}</span>
+                    </span>
+                    <span className="text-[10px] text-muted-foreground font-normal">
+                      (Vợ chồng sẽ ngang hàng nhau)
+                    </span>
+                  </label>
+                  <select
+                    value={coParentId}
+                    onChange={(e) => setCoParentId(e.target.value)}
+                    className="w-full h-9 px-3 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-medium cursor-pointer"
+                  >
+                    <option value="">-- Để trống / Chưa xác định {fromMember.gender === 'female' ? 'cha' : 'mẹ'} --</option>
+                    {existingSpouses.length > 0 && (
+                      <optgroup label="❤️ Vợ/Chồng đã kết nối">
+                        {existingSpouses.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            ❤️ {s.fullName} ({s.gender === 'female' ? 'Vợ' : 'Chồng'} - Đời F{s.generation || 1})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {otherCoParentCandidates.length > 0 && (
+                      <optgroup label="Các thành viên khác">
+                        {otherCoParentCandidates.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.fullName} ({m.gender === 'female' ? 'Nữ' : 'Nam'} - Đời F{m.generation || 1})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
+                  {coParentId && (
+                    <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium pt-0.5">
+                      ✓ Sẽ liên kết con với cả {fromMember.fullName} và{' '}
+                      <strong>{allMembers.find((m) => m.id === coParentId)?.fullName}</strong>.
+                    </p>
+                  )}
                 </div>
               )}
             </div>
