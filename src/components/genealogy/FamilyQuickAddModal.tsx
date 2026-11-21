@@ -51,6 +51,7 @@ export const FamilyQuickAddModal: React.FC<FamilyQuickAddModalProps> = ({
     }
     return '';
   });
+  const [showOtherCoParentSelector, setShowOtherCoParentSelector] = useState(false);
 
   // Reset khi đổi người hoặc mở modal
   useEffect(() => {
@@ -59,6 +60,7 @@ export const FamilyQuickAddModal: React.FC<FamilyQuickAddModalProps> = ({
     } else {
       setCoParentId('');
     }
+    setShowOtherCoParentSelector(false);
     setSearchExistingName('');
     setSelectedExistingId('');
     setShowAllCandidates(false);
@@ -179,6 +181,125 @@ export const FamilyQuickAddModal: React.FC<FamilyQuickAddModalProps> = ({
 
     onLinkExisting(selectedExistingId, coParentId || undefined);
     onClose();
+  };
+
+  const renderCoParentSelector = () => {
+    if (relationType !== 'child') return null;
+
+    const coParentMember = coParentId ? allMembers.find((m) => m.id === coParentId) : null;
+
+    return (
+      <div className="space-y-2 p-2.5 rounded-xl border border-rose-500/30 bg-rose-500/5">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+            <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
+            <span>{fromMember.gender === 'female' ? 'Chọn Cha cho con:' : 'Chọn Mẹ cho con:'}</span>
+          </span>
+          <span className="text-[10px] text-muted-foreground font-normal">
+            (Vợ chồng sẽ ngang hàng nhau)
+          </span>
+        </div>
+
+        {/* Danh sách các nút bấm lựa chọn người phối ngẫu */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {/* Nút Chưa xác định */}
+          <button
+            type="button"
+            onClick={() => {
+              setCoParentId('');
+              setShowOtherCoParentSelector(false);
+            }}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-1 ${
+              !coParentId
+                ? 'bg-slate-700 text-white shadow-xs ring-2 ring-slate-400 font-bold'
+                : 'bg-background/80 text-muted-foreground hover:text-foreground hover:bg-background border border-border'
+            }`}
+          >
+            <span>Chưa xác định {fromMember.gender === 'female' ? 'cha' : 'mẹ'}</span>
+          </button>
+
+          {/* Các nút: Vợ/Chồng đã kết nối */}
+          {existingSpouses.map((s) => {
+            const isSelected = coParentId === s.id;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => {
+                  setCoParentId(s.id);
+                  setShowOtherCoParentSelector(false);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+                  isSelected
+                    ? 'bg-rose-600 text-white shadow-xs ring-2 ring-rose-400 font-bold'
+                    : 'bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 border border-rose-500/30'
+                }`}
+              >
+                <Heart className={`w-3.5 h-3.5 ${isSelected ? 'fill-white text-white' : 'fill-rose-500 text-rose-500'}`} />
+                <span>{s.fullName} ({s.gender === 'female' ? 'Vợ' : 'Chồng'})</span>
+              </button>
+            );
+          })}
+
+          {/* Nếu đã chọn 1 người từ danh sách ứng viên khác */}
+          {coParentMember && !existingSpouses.some((s) => s.id === coParentId) && (
+            <button
+              type="button"
+              onClick={() => setCoParentId(coParentId)}
+              className="px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 bg-rose-600 text-white shadow-xs ring-2 ring-rose-400"
+            >
+              <Heart className="w-3.5 h-3.5 fill-white text-white" />
+              <span>{coParentMember.fullName} (Đã chọn)</span>
+            </button>
+          )}
+
+          {/* Nút mở rộng chọn người khác */}
+          {otherCoParentCandidates.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowOtherCoParentSelector((prev) => !prev)}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer border ${
+                showOtherCoParentSelector
+                  ? 'border-primary bg-primary/10 text-primary font-bold'
+                  : 'border-dashed border-border text-muted-foreground hover:text-foreground hover:bg-background/80'
+              }`}
+            >
+              {showOtherCoParentSelector ? 'Thu gọn' : '+ Chọn người khác'}
+            </button>
+          )}
+        </div>
+
+        {/* Dropdown người khác khi bấm "+ Chọn người khác" */}
+        {showOtherCoParentSelector && (
+          <div className="pt-1.5 animate-in fade-in duration-150">
+            <select
+              value={coParentId}
+              onChange={(e) => setCoParentId(e.target.value)}
+              className="w-full h-8 px-2.5 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-medium cursor-pointer"
+            >
+              <option value="">-- Chọn thành viên khác làm {fromMember.gender === 'female' ? 'cha' : 'mẹ'} --</option>
+              {otherCoParentCandidates.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.fullName} ({m.gender === 'female' ? 'Nữ' : 'Nam'} - Đời F{m.generation || 1})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {/* Thông báo xác nhận liên kết */}
+        {coParentMember ? (
+          <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium pt-0.5">
+            ✓ Sẽ liên kết con với cả <strong>{fromMember.fullName}</strong> và{' '}
+            <strong>{coParentMember.fullName}</strong> (vợ chồng ngang hàng).
+          </p>
+        ) : (
+          <p className="text-[11px] text-muted-foreground font-medium pt-0.5">
+            (Chỉ liên kết con với {fromMember.fullName})
+          </p>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -356,50 +477,8 @@ export const FamilyQuickAddModal: React.FC<FamilyQuickAddModalProps> = ({
               />
             </div>
 
-            {/* Lựa chọn Cha/Mẹ thứ 2 khi thêm con (vợ chồng cùng hàng) */}
-            {relationType === 'child' && (
-              <div className="space-y-1 p-2.5 rounded-xl border border-rose-500/30 bg-rose-500/5">
-                <label className="text-xs font-semibold text-foreground flex items-center justify-between">
-                  <span className="flex items-center gap-1.5">
-                    <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
-                    <span>{fromMember.gender === 'female' ? 'Chọn Cha cho con:' : 'Chọn Mẹ cho con:'}</span>
-                  </span>
-                  <span className="text-[10px] text-muted-foreground font-normal">
-                    (Vợ chồng sẽ ngang hàng nhau)
-                  </span>
-                </label>
-                <select
-                  value={coParentId}
-                  onChange={(e) => setCoParentId(e.target.value)}
-                  className="w-full h-9 px-3 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-medium cursor-pointer"
-                >
-                  <option value="">-- Để trống / Chưa xác định {fromMember.gender === 'female' ? 'cha' : 'mẹ'} --</option>
-                  {existingSpouses.length > 0 && (
-                    <optgroup label="❤️ Vợ/Chồng đã kết nối">
-                      {existingSpouses.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          ❤️ {s.fullName} ({s.gender === 'female' ? 'Vợ' : 'Chồng'} - Đời F{s.generation || 1})
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                  {otherCoParentCandidates.length > 0 && (
-                    <optgroup label="Các thành viên khác">
-                      {otherCoParentCandidates.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.fullName} ({m.gender === 'female' ? 'Nữ' : 'Nam'} - Đời F{m.generation || 1})
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                </select>
-                {coParentId && (
-                  <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium pt-0.5">
-                    ✓ Con sẽ nhận {fromMember.fullName} và {allMembers.find((m) => m.id === coParentId)?.fullName} làm cha mẹ.
-                  </p>
-                )}
-              </div>
-            )}
+            {/* Lựa chọn Cha/Mẹ thứ 2 khi thêm con (vợ chồng cùng hàng dạng button) */}
+            {renderCoParentSelector()}
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
               <button
@@ -680,51 +759,8 @@ export const FamilyQuickAddModal: React.FC<FamilyQuickAddModalProps> = ({
                 </div>
               )}
 
-              {/* Lựa chọn Cha/Mẹ thứ 2 khi thêm con (vợ chồng cùng hàng) */}
-              {relationType === 'child' && (
-                <div className="space-y-1 p-2.5 rounded-xl border border-rose-500/30 bg-rose-500/5">
-                  <label className="text-xs font-semibold text-foreground flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                      <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
-                      <span>{fromMember.gender === 'female' ? 'Chọn Cha cho con:' : 'Chọn Mẹ cho con:'}</span>
-                    </span>
-                    <span className="text-[10px] text-muted-foreground font-normal">
-                      (Vợ chồng sẽ ngang hàng nhau)
-                    </span>
-                  </label>
-                  <select
-                    value={coParentId}
-                    onChange={(e) => setCoParentId(e.target.value)}
-                    className="w-full h-9 px-3 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-medium cursor-pointer"
-                  >
-                    <option value="">-- Để trống / Chưa xác định {fromMember.gender === 'female' ? 'cha' : 'mẹ'} --</option>
-                    {existingSpouses.length > 0 && (
-                      <optgroup label="❤️ Vợ/Chồng đã kết nối">
-                        {existingSpouses.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            ❤️ {s.fullName} ({s.gender === 'female' ? 'Vợ' : 'Chồng'} - Đời F{s.generation || 1})
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                    {otherCoParentCandidates.length > 0 && (
-                      <optgroup label="Các thành viên khác">
-                        {otherCoParentCandidates.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.fullName} ({m.gender === 'female' ? 'Nữ' : 'Nam'} - Đời F{m.generation || 1})
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                  </select>
-                  {coParentId && (
-                    <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium pt-0.5">
-                      ✓ Sẽ liên kết con với cả {fromMember.fullName} và{' '}
-                      <strong>{allMembers.find((m) => m.id === coParentId)?.fullName}</strong>.
-                    </p>
-                  )}
-                </div>
-              )}
+              {/* Lựa chọn Cha/Mẹ thứ 2 khi thêm con (vợ chồng cùng hàng dạng button) */}
+              {renderCoParentSelector()}
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
