@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { X, UserPlus, Link2 } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import { X, UserPlus, Link2, Search, Check, CheckCircle2 } from 'lucide-react';
 import { FamilyMember, RelationshipType, Gender } from '../../types/genealogy';
 
 interface FamilyQuickAddModalProps {
@@ -23,7 +23,7 @@ export const FamilyQuickAddModal: React.FC<FamilyQuickAddModalProps> = ({
 }) => {
   if (!isOpen || !fromMember) return null;
 
-  const [mode, setMode] = useState<'create' | 'link'>('create');
+  const [mode, setMode] = useState<'create' | 'link'>('link'); // Ưu tiên tab liên kết có sẵn khi gõ gợi ý
   const [fullName, setFullName] = useState('');
   const [gender, setGender] = useState<Gender>(() => {
     if (relationType === 'father') return 'male';
@@ -43,7 +43,11 @@ export const FamilyQuickAddModal: React.FC<FamilyQuickAddModalProps> = ({
   const [isAlive, setIsAlive] = useState(true);
   const [hometown, setHometown] = useState(fromMember.hometown || '');
   const [bio, setBio] = useState('');
+
+  // State cho tìm kiếm và gợi ý ở Tab "Chọn người có sẵn"
+  const [searchExistingName, setSearchExistingName] = useState('');
   const [selectedExistingId, setSelectedExistingId] = useState('');
+  const [showAllCandidates, setShowAllCandidates] = useState(false);
 
   const getRelationLabel = () => {
     switch (relationType) {
@@ -58,18 +62,41 @@ export const FamilyQuickAddModal: React.FC<FamilyQuickAddModalProps> = ({
     }
   };
 
-  const availableToLink = allMembers.filter((m) => {
-    if (m.id === fromMember.id) return false;
-    if (relationType === 'father') return m.gender === 'male';
-    if (relationType === 'mother') return m.gender === 'female';
-    if (relationType === 'spouse') {
-      return !fromMember.spouseIds?.includes(m.id);
+  const availableToLink = useMemo(() => {
+    return allMembers.filter((m) => {
+      if (m.id === fromMember.id) return false;
+      if (relationType === 'father') return m.gender === 'male';
+      if (relationType === 'mother') return m.gender === 'female';
+      if (relationType === 'spouse') {
+        return !fromMember.spouseIds?.includes(m.id);
+      }
+      if (relationType === 'child') {
+        return !fromMember.childrenIds?.includes(m.id);
+      }
+      return true;
+    });
+  }, [allMembers, fromMember, relationType]);
+
+  // Lọc gợi ý theo tên người dùng gõ vào
+  const filteredSuggestions = useMemo(() => {
+    if (!searchExistingName.trim()) {
+      return showAllCandidates ? availableToLink : [];
     }
-    if (relationType === 'child') {
-      return !fromMember.childrenIds?.includes(m.id);
-    }
-    return true;
-  });
+    const q = searchExistingName.toLowerCase().trim();
+    return availableToLink.filter(
+      (m) =>
+        m.fullName.toLowerCase().includes(q) ||
+        (m.code && m.code.toLowerCase().includes(q)) ||
+        (m.roleInFamily && m.roleInFamily.toLowerCase().includes(q)) ||
+        (m.phone && m.phone.includes(q))
+    );
+  }, [availableToLink, searchExistingName, showAllCandidates]);
+
+  // Thành viên đang được chọn để liên kết
+  const selectedMember = useMemo(() => {
+    if (!selectedExistingId) return null;
+    return allMembers.find((m) => m.id === selectedExistingId) || null;
+  }, [allMembers, selectedExistingId]);
 
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -120,7 +147,7 @@ export const FamilyQuickAddModal: React.FC<FamilyQuickAddModalProps> = ({
                 {getRelationLabel()} <span className="text-primary font-extrabold">{fromMember.fullName}</span>
               </h3>
               <p className="text-[11px] text-muted-foreground mt-0.5">
-                Đời F{fromMember.generation} • {fromMember.branch || 'Gia tộc họ Lâm'}
+                Đời F{fromMember.generation} • {fromMember.branch || 'Gia tộc'}
               </p>
             </div>
           </div>
@@ -259,32 +286,265 @@ export const FamilyQuickAddModal: React.FC<FamilyQuickAddModalProps> = ({
             </div>
           </form>
         ) : (
-          /* Tab 2: Chọn từ danh sách có sẵn */
-          <form onSubmit={handleLinkSubmit} className="space-y-3 pt-1">
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-foreground">
-                Chọn thành viên đã có trong gia phả:
+          /* Tab 2: Chọn từ danh sách có sẵn (Tìm kiếm & gợi ý theo tên) */
+          <form onSubmit={handleLinkSubmit} className="space-y-3.5 pt-1">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-foreground flex items-center justify-between">
+                <span>Điền tên người cần liên kết:</span>
+                <span className="text-[11px] text-muted-foreground font-normal">
+                  {availableToLink.length} ứng viên phù hợp
+                </span>
               </label>
-              <select
-                value={selectedExistingId}
-                onChange={(e) => setSelectedExistingId(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary font-medium"
-                required
-              >
-                <option value="">-- Chọn thành viên để liên kết --</option>
-                {availableToLink.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.fullName} ({m.gender === 'male' ? 'Nam' : 'Nữ'}, Đời F{m.generation || 1}
-                    {m.birthYear ? ` - Sinh ${m.birthYear}` : ''})
-                  </option>
-                ))}
-              </select>
-            </div>
 
-            <p className="text-[11px] text-muted-foreground leading-relaxed">
-              💡 Liên kết người này sẽ tự động tạo đường dây quan hệ trực quan trên sơ đồ giữa{' '}
-              <strong className="text-foreground">{fromMember.fullName}</strong> và thành viên được chọn.
-            </p>
+              {/* Ô điền tên để tìm kiếm và hiện gợi ý */}
+              <div className="relative">
+                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-muted-foreground">
+                  <Search className="w-4 h-4" />
+                </div>
+                <input
+                  type="text"
+                  autoFocus
+                  placeholder="Điền tên để hiện danh sách gợi ý..."
+                  value={searchExistingName}
+                  onChange={(e) => {
+                    setSearchExistingName(e.target.value);
+                    if (selectedExistingId) setSelectedExistingId('');
+                  }}
+                  className="w-full h-10 pl-9 pr-8 rounded-xl border border-border bg-background text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/40 font-medium"
+                />
+                {searchExistingName && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchExistingName('');
+                      setShowAllCandidates(false);
+                    }}
+                    className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-muted-foreground hover:text-foreground cursor-pointer"
+                    title="Xóa tìm kiếm"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {/* Danh sách gợi ý khi người dùng gõ tên */}
+              {searchExistingName.trim() ? (
+                <div className="border border-border rounded-xl bg-background overflow-hidden max-h-56 overflow-y-auto divide-y divide-border/60 shadow-inner">
+                  {filteredSuggestions.length > 0 ? (
+                    filteredSuggestions.map((m) => {
+                      const isSelected = selectedExistingId === m.id;
+                      const isMale = m.gender === 'male';
+                      const isFemale = m.gender === 'female';
+
+                      return (
+                        <div
+                          key={m.id}
+                          onClick={() => {
+                            setSelectedExistingId(m.id);
+                          }}
+                          className={`p-2.5 flex items-center gap-2.5 cursor-pointer transition-colors ${
+                            isSelected
+                              ? 'bg-primary/10 border-l-4 border-l-primary'
+                              : 'hover:bg-muted/60'
+                          }`}
+                        >
+                          {/* Avatar */}
+                          {m.avatarUrl ? (
+                            <img
+                              src={m.avatarUrl}
+                              alt={m.fullName}
+                              className="w-8 h-8 rounded-full object-cover border border-border shrink-0"
+                            />
+                          ) : (
+                            <div
+                              className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                                isMale
+                                  ? 'bg-sky-500/10 text-sky-600 border border-sky-500/30'
+                                  : isFemale
+                                  ? 'bg-pink-500/10 text-pink-600 border border-pink-500/30'
+                                  : 'bg-slate-500/10 text-slate-600 border border-slate-500/30'
+                              }`}
+                            >
+                              {m.fullName.charAt(0).toUpperCase()}
+                            </div>
+                          )}
+
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-bold text-foreground truncate">
+                                {m.fullName}
+                              </span>
+                              <span
+                                className={`text-[10px] px-1.5 py-0.2 rounded-md font-semibold ${
+                                  isMale
+                                    ? 'bg-sky-500/10 text-sky-600'
+                                    : isFemale
+                                    ? 'bg-pink-500/10 text-pink-600'
+                                    : 'bg-muted text-muted-foreground'
+                                }`}
+                              >
+                                {isMale ? 'Nam' : isFemale ? 'Nữ' : 'Khác'}
+                              </span>
+                              <span className="text-[10px] text-muted-foreground">
+                                Đời F{m.generation || 1}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-2 text-[10px] text-muted-foreground mt-0.5 truncate">
+                              {m.birthYear && <span>Sinh: {m.birthYear}</span>}
+                              {m.roleInFamily && <span>• {m.roleInFamily}</span>}
+                              {m.hometown && <span>• {m.hometown}</span>}
+                            </div>
+                          </div>
+
+                          {isSelected ? (
+                            <span className="flex items-center gap-1 text-[11px] font-bold text-primary shrink-0 bg-primary/10 px-2 py-0.5 rounded-full">
+                              <Check className="w-3.5 h-3.5" />
+                              <span>Đã chọn</span>
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground hover:text-foreground shrink-0 border border-border px-2 py-0.5 rounded-lg bg-card text-center">
+                              Chọn
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <div className="p-4 text-center space-y-2">
+                      <p className="text-xs text-muted-foreground">
+                        Không tìm thấy thành viên phù hợp với từ khóa "
+                        <strong className="text-foreground">{searchExistingName}</strong>"
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFullName(searchExistingName.trim());
+                          setMode('create');
+                        }}
+                        className="inline-flex items-center gap-1 text-xs text-primary font-bold hover:underline cursor-pointer"
+                      >
+                        <UserPlus className="w-3.5 h-3.5" />
+                        <span>Tạo mới "{searchExistingName.trim()}"</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : selectedMember ? null : (
+                /* Chưa điền tên: Hiện thông báo hướng dẫn và nút mở toàn bộ danh sách */
+                <div className="p-3.5 rounded-xl border border-dashed border-border bg-muted/20 text-center space-y-2">
+                  <p className="text-xs text-muted-foreground">
+                    👉 Vui lòng <strong className="text-foreground font-semibold">điền tên vào ô trên</strong> để hiển thị gợi ý.
+                  </p>
+                  {availableToLink.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllCandidates(!showAllCandidates)}
+                      className="text-[11px] text-primary hover:underline font-semibold cursor-pointer"
+                    >
+                      {showAllCandidates ? 'Thu gọn danh sách' : `Hoặc bấm để xem toàn bộ ${availableToLink.length} ứng viên`}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Danh sách toàn bộ khi bấm xem tất cả mà chưa điền tên */}
+              {!searchExistingName.trim() && showAllCandidates && !selectedMember && (
+                <div className="border border-border rounded-xl bg-background overflow-hidden max-h-48 overflow-y-auto divide-y divide-border/60 shadow-inner">
+                  {availableToLink.map((m) => {
+                    const isSelected = selectedExistingId === m.id;
+                    const isMale = m.gender === 'male';
+                    return (
+                      <div
+                        key={m.id}
+                        onClick={() => setSelectedExistingId(m.id)}
+                        className={`p-2 flex items-center justify-between cursor-pointer hover:bg-muted/60 transition-colors ${
+                          isSelected ? 'bg-primary/10' : ''
+                        }`}
+                      >
+                        <div className="min-w-0 flex items-center gap-2">
+                          <div
+                            className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 ${
+                              isMale ? 'bg-sky-500/10 text-sky-600' : 'bg-pink-500/10 text-pink-600'
+                            }`}
+                          >
+                            {m.fullName.charAt(0).toUpperCase()}
+                          </div>
+                          <span className="text-xs font-semibold text-foreground truncate">
+                            {m.fullName}
+                          </span>
+                          <span className="text-[10px] text-muted-foreground">
+                            ({isMale ? 'Nam' : 'Nữ'}, F{m.generation || 1})
+                          </span>
+                        </div>
+                        <span className="text-[10px] text-primary font-bold px-2 py-0.5 rounded-md hover:bg-primary/10">
+                          Chọn
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Thẻ xem trước thành viên đã chọn */}
+              {selectedMember && (
+                <div className="p-3 rounded-xl border-2 border-primary/40 bg-primary/5 space-y-2 animate-in fade-in duration-150">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-primary flex items-center gap-1">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Đã chọn người để liên kết:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedExistingId('');
+                        setSearchExistingName('');
+                      }}
+                      className="text-[11px] text-rose-500 hover:underline font-semibold cursor-pointer"
+                    >
+                      Đổi người khác
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-3 bg-card p-2.5 rounded-lg border border-border">
+                    {selectedMember.avatarUrl ? (
+                      <img
+                        src={selectedMember.avatarUrl}
+                        alt={selectedMember.fullName}
+                        className="w-10 h-10 rounded-full object-cover border border-primary/40 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-10 h-10 rounded-full bg-primary/10 text-primary border border-primary/30 flex items-center justify-center font-bold text-sm shrink-0">
+                        {selectedMember.fullName.charAt(0).toUpperCase()}
+                      </div>
+                    )}
+
+                    <div className="min-w-0 flex-1">
+                      <h4 className="text-xs font-bold text-foreground truncate">
+                        {selectedMember.fullName}
+                      </h4>
+                      <p className="text-[11px] text-muted-foreground">
+                        {selectedMember.gender === 'male' ? 'Nam' : 'Nữ'} • Đời F{selectedMember.generation || 1}
+                        {selectedMember.birthYear ? ` • Sinh ${selectedMember.birthYear}` : ''}
+                      </p>
+                      <p className="text-[10px] text-primary font-semibold mt-0.5">
+                        ➡️ Sẽ liên kết làm{' '}
+                        {relationType === 'father'
+                          ? 'Cha'
+                          : relationType === 'mother'
+                          ? 'Mẹ'
+                          : relationType === 'spouse'
+                          ? fromMember.gender === 'male'
+                            ? 'Vợ'
+                            : 'Chồng'
+                          : 'Con'}{' '}
+                        của {fromMember.fullName}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
 
             <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
               <button
