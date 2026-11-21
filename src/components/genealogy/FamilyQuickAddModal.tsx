@@ -271,15 +271,41 @@ export const FamilyQuickAddModal: React.FC<FamilyQuickAddModalProps> = ({
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-foreground">Giới tính</label>
-                <select
-                  value={gender}
-                  onChange={(e) => setGender(e.target.value as Gender)}
-                  className="w-full h-9 px-2 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                >
-                  <option value="male">Nam</option>
-                  <option value="female">Nữ</option>
-                  <option value="other">Khác</option>
-                </select>
+                <div className="grid grid-cols-3 gap-1 p-0.5 h-9 rounded-xl border border-border bg-muted/40">
+                  <button
+                    type="button"
+                    onClick={() => setGender('male')}
+                    className={`h-full rounded-lg text-xs font-bold transition-all flex items-center justify-center cursor-pointer ${
+                      gender === 'male'
+                        ? 'bg-sky-600 text-white shadow-xs'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-background/60'
+                    }`}
+                  >
+                    Nam
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGender('female')}
+                    className={`h-full rounded-lg text-xs font-bold transition-all flex items-center justify-center cursor-pointer ${
+                      gender === 'female'
+                        ? 'bg-pink-600 text-white shadow-xs'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-background/60'
+                    }`}
+                  >
+                    Nữ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGender('other')}
+                    className={`h-full rounded-lg text-xs font-bold transition-all flex items-center justify-center cursor-pointer ${
+                      gender === 'other'
+                        ? 'bg-slate-600 text-white shadow-xs'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-background/60'
+                    }`}
+                  >
+                    Khác
+                  </button>
+                </div>
               </div>
 
               <div className="space-y-1">
