@@ -1,23 +1,50 @@
 import { FamilyMember, RelationshipType, FamilyTreeStats } from '../types/genealogy';
-import { INITIAL_FAMILY_MEMBERS } from '../data/genealogy';
+import { createGenealogyFromEmployees, INITIAL_FAMILY_MEMBERS } from '../data/genealogy';
+import { employeeService } from './employeeService';
 import { generateId } from '../utils/idGenerator';
 
 const STORAGE_KEY = 'erp_genealogy_members_v1';
 
 export const genealogyService = {
+  // Tạo danh sách thành viên gia phả trực tiếp từ DSNV mà không có dây nối trước
+  generateMembersFromEmployees: (): FamilyMember[] => {
+    try {
+      const employees = employeeService.getInitialEmployees();
+      if (Array.isArray(employees) && employees.length > 0) {
+        return createGenealogyFromEmployees(employees);
+      }
+    } catch (err) {
+      console.warn('Lỗi đọc nhân viên để khởi tạo gia phả:', err);
+    }
+    return INITIAL_FAMILY_MEMBERS;
+  },
+
   getMembers: (): FamilyMember[] => {
     try {
       const data = localStorage.getItem(STORAGE_KEY);
       if (data) {
         const parsed = JSON.parse(data);
         if (Array.isArray(parsed) && parsed.length > 0) {
+          // Migration check: Nếu data trong localStorage là dữ liệu mẫu cũ (Lâm Văn Khang)
+          // thì tự động cập nhật sang danh sách nhân sự (DSNV) chưa kết nối theo yêu cầu người dùng
+          const hasOldSample = parsed.some(
+            (m: FamilyMember) => m.id === 'mem-001' || m.fullName === 'Lâm Văn Khang'
+          );
+          if (hasOldSample) {
+            const empMembers = genealogyService.generateMembersFromEmployees();
+            genealogyService.saveMembers(empMembers);
+            return empMembers;
+          }
           return parsed;
         }
       }
     } catch (err) {
-      console.warn('Lỗi đọc dữ liệu gia phả từ localStorage, dùng dữ liệu mẫu:', err);
+      console.warn('Lỗi đọc dữ liệu gia phả từ localStorage, dùng dữ liệu nhân viên:', err);
     }
-    return INITIAL_FAMILY_MEMBERS;
+
+    const initial = genealogyService.generateMembersFromEmployees();
+    genealogyService.saveMembers(initial);
+    return initial;
   },
 
   saveMembers: (members: FamilyMember[]): void => {
@@ -28,9 +55,15 @@ export const genealogyService = {
     }
   },
 
+  // Đồng bộ / Lấy lại toàn bộ từ Danh sách nhân viên (DSNV) không dây nối
+  resetToEmployees: (): FamilyMember[] => {
+    const freshMembers = genealogyService.generateMembersFromEmployees();
+    genealogyService.saveMembers(freshMembers);
+    return freshMembers;
+  },
+
   resetToDefault: (): FamilyMember[] => {
-    localStorage.removeItem(STORAGE_KEY);
-    return INITIAL_FAMILY_MEMBERS;
+    return genealogyService.resetToEmployees();
   },
 
   addMember: (memberData: Omit<FamilyMember, 'id' | 'code'> & { id?: string; code?: string }): FamilyMember => {
@@ -107,6 +140,31 @@ export const genealogyService = {
     });
 
     genealogyService.saveMembers(filtered);
+  },
+
+  // Ngắt kết nối trực tiếp giữa 2 người (cha/mẹ - con hoặc vợ chồng)
+  disconnectRelationship: (fromId: string, toId: string, type: 'parent-child' | 'spouse'): FamilyMember[] => {
+    const members = genealogyService.getMembers();
+    const m1 = members.find((m) => m.id === fromId);
+    const m2 = members.find((m) => m.id === toId);
+
+    if (type === 'parent-child') {
+      if (m1 && m2) {
+        if (m2.fatherId === m1.id) m2.fatherId = undefined;
+        if (m2.motherId === m1.id) m2.motherId = undefined;
+        if (m1.fatherId === m2.id) m1.fatherId = undefined;
+        if (m1.motherId === m2.id) m1.motherId = undefined;
+
+        if (m1.childrenIds) m1.childrenIds = m1.childrenIds.filter((cid) => cid !== m2.id);
+        if (m2.childrenIds) m2.childrenIds = m2.childrenIds.filter((cid) => cid !== m1.id);
+      }
+    } else if (type === 'spouse') {
+      if (m1 && m1.spouseIds) m1.spouseIds = m1.spouseIds.filter((sid) => sid !== toId);
+      if (m2 && m2.spouseIds) m2.spouseIds = m2.spouseIds.filter((sid) => sid !== fromId);
+    }
+
+    genealogyService.saveMembers(members);
+    return members;
   },
 
   // Đồng bộ quan hệ 2 chiều giữa các thành viên

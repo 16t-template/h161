@@ -1,4 +1,5 @@
 import { Employee } from '../types/employee';
+import { MOCK_EMPLOYEES } from '../data/employees';
 
 const STORAGE_KEY = 'erp_employees_cache';
 const LAST_SYNC_KEY = 'erp_employees_last_sync';
@@ -9,14 +10,14 @@ export const employeeService = {
       const cached = localStorage.getItem(STORAGE_KEY);
       if (cached) {
         const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed)) {
+        if (Array.isArray(parsed) && parsed.length > 0) {
           return parsed;
         }
       }
     } catch (e) {
       console.warn('Could not read employees from cache:', e);
     }
-    return [];
+    return MOCK_EMPLOYEES;
   },
 
   saveToCache(employees: Employee[]): void {

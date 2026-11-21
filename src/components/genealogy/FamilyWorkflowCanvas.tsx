@@ -8,6 +8,7 @@ import {
   Search,
   Heart,
   Crosshair,
+  Users,
 } from 'lucide-react';
 import { FamilyMember, RelationshipType } from '../../types/genealogy';
 import { FamilyMemberNode } from './FamilyMemberNode';
@@ -246,12 +247,25 @@ export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
     setTimeout(handleCenterView, 50);
   };
 
-  // Reset data to default
+  // Reset data to default / employees
   const handleResetSample = () => {
-    if (window.confirm('Khôi phục cây gia phả mẫu ban đầu (4 thế hệ)?')) {
-      const reset = genealogyService.resetToDefault();
+    if (window.confirm('Khôi phục cây gia phả mẫu ban đầu (DSNV chưa kết nối)?')) {
+      const reset = genealogyService.resetToEmployees();
       onMembersChange([...reset]);
       setTimeout(handleCenterView, 50);
+    }
+  };
+
+  // Sync / Import fresh from employee list
+  const handleSyncFromEmployees = () => {
+    if (
+      window.confirm(
+        'Lấy lại toàn bộ danh sách từ DS Nhân viên (DSNV)?\nToàn bộ nhân sự sẽ được đưa vào sơ đồ mà không có dây nối nào để bạn tự tay kết nối.'
+      )
+    ) {
+      const fresh = genealogyService.resetToEmployees();
+      onMembersChange([...fresh]);
+      setTimeout(handleCenterView, 80);
     }
   };
 
@@ -264,8 +278,8 @@ export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
 
   // Compute connections for SVG Wires
   const { parentChildWires, spouseWires } = useMemo(() => {
-    const parentChild: { id: string; x1: number; y1: number; x2: number; y2: number; label?: string }[] = [];
-    const spouse: { id: string; x1: number; y1: number; x2: number; y2: number }[] = [];
+    const parentChild: { id: string; parentId: string; childId: string; x1: number; y1: number; x2: number; y2: number }[] = [];
+    const spouse: { id: string; m1Id: string; m2Id: string; x1: number; y1: number; x2: number; y2: number }[] = [];
     const memberMap = new Map<string, FamilyMember>();
     members.forEach((m) => memberMap.set(m.id, m));
 
@@ -281,6 +295,8 @@ export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
         const father = memberMap.get(child.fatherId)!;
         parentChild.push({
           id: `wire-f-${father.id}-${child.id}`,
+          parentId: father.id,
+          childId: child.id,
           x1: father.x + CARD_WIDTH / 2,
           y1: father.y + CARD_HEIGHT,
           x2: childTopX,
@@ -292,6 +308,8 @@ export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
         const mother = memberMap.get(child.motherId)!;
         parentChild.push({
           id: `wire-m-${mother.id}-${child.id}`,
+          parentId: mother.id,
+          childId: child.id,
           x1: mother.x + CARD_WIDTH / 2,
           y1: mother.y + CARD_HEIGHT,
           x2: childTopX,
@@ -313,6 +331,8 @@ export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
             const rightNode = m1.x <= m2.x ? m2 : m1;
             spouse.push({
               id: `spouse-${key}`,
+              m1Id: leftNode.id,
+              m2Id: rightNode.id,
               x1: leftNode.x + CARD_WIDTH,
               y1: leftNode.y + CARD_HEIGHT / 2,
               x2: rightNode.x,
@@ -452,11 +472,22 @@ export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
           <span className="hidden sm:inline">Sắp xếp thế hệ</span>
         </button>
 
+        {/* Sync from DSNV button */}
+        <button
+          type="button"
+          onClick={handleSyncFromEmployees}
+          title="Lấy lại danh sách từ DS Nhân viên (DSNV) - Chưa có dây nối để tự kết nối"
+          className="px-2.5 py-1.5 rounded-lg hover:bg-muted text-foreground transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-semibold border border-border/80 bg-background/50 hover:bg-background"
+        >
+          <Users className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+          <span className="hidden sm:inline">Lấy từ DSNV</span>
+        </button>
+
         {/* Reset sample */}
         <button
           type="button"
           onClick={handleResetSample}
-          title="Khôi phục cây gia phả mẫu"
+          title="Khôi phục cây gia phả DSNV"
           className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
         >
           <RotateCcw className="w-4 h-4 text-amber-500" />
@@ -536,8 +567,25 @@ export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
           {parentChildWires.map((wire) => {
             const dy = Math.max(40, (wire.y2 - wire.y1) * 0.5);
             const pathData = `M ${wire.x1} ${wire.y1} C ${wire.x1} ${wire.y1 + dy}, ${wire.x2} ${wire.y2 - dy}, ${wire.x2} ${wire.y2}`;
+            const midX = (wire.x1 + wire.x2) / 2;
+            const midY = (wire.y1 + wire.y2) / 2;
             return (
-              <g key={wire.id}>
+              <g key={wire.id} className="group/wire pointer-events-auto">
+                {/* Wider invisible path for easier click */}
+                <path
+                  d={pathData}
+                  fill="none"
+                  stroke="transparent"
+                  strokeWidth="14"
+                  className="cursor-pointer"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (window.confirm('Hủy bỏ liên kết Cha/Mẹ - Con này?')) {
+                      const updated = genealogyService.disconnectRelationship(wire.parentId, wire.childId, 'parent-child');
+                      onMembersChange([...updated]);
+                    }
+                  }}
+                />
                 {/* Glow/Shadow path */}
                 <path
                   d={pathData}
@@ -555,6 +603,22 @@ export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
                   strokeOpacity="0.75"
                   markerEnd="url(#wire-arrow)"
                 />
+                {/* Disconnect button in middle of wire on hover */}
+                <g
+                  className="opacity-0 group-hover/wire:opacity-100 transition-opacity cursor-pointer"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (window.confirm('Hủy bỏ liên kết Cha/Mẹ - Con này?')) {
+                      const updated = genealogyService.disconnectRelationship(wire.parentId, wire.childId, 'parent-child');
+                      onMembersChange([...updated]);
+                    }
+                  }}
+                >
+                  <circle cx={midX} cy={midY} r="8" fill="#ef4444" />
+                  <text x={midX} y={midY + 3} textAnchor="middle" fill="white" fontSize="11" fontWeight="bold">
+                    ×
+                  </text>
+                </g>
               </g>
             );
           })}
@@ -564,7 +628,26 @@ export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
             const midX = (wire.x1 + wire.x2) / 2;
             const midY = (wire.y1 + wire.y2) / 2;
             return (
-              <g key={wire.id}>
+              <g
+                key={wire.id}
+                className="group/wire pointer-events-auto cursor-pointer"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (window.confirm('Hủy bỏ liên kết Vợ / Chồng này?')) {
+                    const updated = genealogyService.disconnectRelationship(wire.m1Id, wire.m2Id, 'spouse');
+                    onMembersChange([...updated]);
+                  }
+                }}
+              >
+                <title>Click để hủy liên kết Vợ / Chồng</title>
+                <line
+                  x1={wire.x1}
+                  y1={wire.y1}
+                  x2={wire.x2}
+                  y2={wire.y2}
+                  stroke="transparent"
+                  strokeWidth="14"
+                />
                 <line
                   x1={wire.x1}
                   y1={wire.y1}
@@ -576,7 +659,7 @@ export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
                   strokeOpacity="0.85"
                 />
                 {/* Heart node at center */}
-                <circle cx={midX} cy={midY} r="9" fill="#f43f5e" />
+                <circle cx={midX} cy={midY} r="10" fill="#f43f5e" className="hover:scale-110 transition-transform" />
                 <text
                   x={midX}
                   y={midY + 3.5}

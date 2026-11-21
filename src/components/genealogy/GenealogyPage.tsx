@@ -5,6 +5,7 @@ import {
   Table,
   BarChart3,
   Plus,
+  Users,
   Sparkles,
   ArrowLeft,
 } from 'lucide-react';
@@ -124,6 +125,17 @@ export const GenealogyPage: React.FC<GenealogyPageProps> = ({ onBack }) => {
     setViewMode('workflow');
   };
 
+  const handleSyncFromEmployees = () => {
+    if (
+      window.confirm(
+        'Bạn có muốn lấy lại danh sách từ DS Nhân viên (DSNV)?\nToàn bộ nhân sự sẽ được đưa vào sơ đồ mà không có dây nối nào để bạn tự tay kết nối.'
+      )
+    ) {
+      const fresh = genealogyService.resetToEmployees();
+      setMembers([...fresh]);
+    }
+  };
+
   const currentFromMember = useMemo(() => {
     if (!quickAddState.fromMemberId) return null;
     return members.find((m) => m.id === quickAddState.fromMemberId) || null;
@@ -204,6 +216,16 @@ export const GenealogyPage: React.FC<GenealogyPageProps> = ({ onBack }) => {
               <span>Thống kê</span>
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={handleSyncFromEmployees}
+            title="Lấy lại danh sách từ DS Nhân viên (DSNV) - Chưa có dây nối để tự kết nối"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-card hover:bg-muted text-foreground text-xs font-semibold border border-border shadow-2xs hover:scale-102 active:scale-98 transition-all cursor-pointer shrink-0"
+          >
+            <Users className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+            <span className="hidden sm:inline">Lấy từ DSNV</span>
+          </button>
 
           <button
             type="button"
