@@ -231,6 +231,18 @@ export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
   // ID thành viên đang được bật chế độ "Chỉ hiển thị dòng họ ruột thịt" (Eye button)
   const [bloodlineFocusId, setBloodlineFocusId] = useState<string | null>(null);
 
+  // Target card ID đang được trỏ tới khi kéo dây nối
+  const [hoveredWireTargetId, setHoveredWireTargetId] = useState<string | null>(null);
+  const hoveredWireTargetIdRef = useRef<string | null>(null);
+  const [wireToast, setWireToast] = useState<{ message: string; type: 'success' | 'info' } | null>(null);
+
+  useEffect(() => {
+    if (wireToast) {
+      const timer = setTimeout(() => setWireToast(null), 3500);
+      return () => clearTimeout(timer);
+    }
+  }, [wireToast]);
+
   // Handle Wheel Zoom
   const handleWheel = (e: React.WheelEvent) => {
     e.preventDefault();
@@ -291,9 +303,154 @@ export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
     });
   };
 
+  // Connect members via wire drop
+  const executeWireDrop = useCallback(
+    (fromId: string, targetId: string, portType: RelationshipType) => {
+      if (fromId === targetId) return;
+
+      const updatedMembers = members.map((m) => ({ ...m }));
+      const fromMember = updatedMembers.find((m) => m.id === fromId);
+      const targetMember = updatedMembers.find((m) => m.id === targetId);
+      if (!fromMember || !targetMember) return;
+
+      let toastMsg = '';
+
+      if (portType === 'father') {
+        // Kéo từ cổng Cha của fromMember tới targetMember
+        if (targetMember.gender === 'female') {
+          // Thả vào Nữ -> hiểu là gán làm Mẹ của fromMember
+          fromMember.motherId = targetMember.id;
+          if (!targetMember.childrenIds) targetMember.childrenIds = [];
+          if (!targetMember.childrenIds.includes(fromMember.id)) targetMember.childrenIds.push(fromMember.id);
+
+          // Nếu người Mẹ này đã có chồng, tự động gán người chồng làm Cha
+          if (targetMember.spouseIds && targetMember.spouseIds.length > 0) {
+            const husbandId = targetMember.spouseIds[0];
+            const husband = updatedMembers.find((m) => m.id === husbandId);
+            if (husband) {
+              fromMember.fatherId = husband.id;
+              if (!husband.childrenIds) husband.childrenIds = [];
+              if (!husband.childrenIds.includes(fromMember.id)) husband.childrenIds.push(fromMember.id);
+            }
+          }
+          toastMsg = `Đã kết nối: ${targetMember.fullName} là Mẹ của ${fromMember.fullName}`;
+        } else {
+          // Thả vào Nam -> gán làm Cha của fromMember
+          targetMember.gender = 'male';
+          fromMember.fatherId = targetMember.id;
+          if (!targetMember.childrenIds) targetMember.childrenIds = [];
+          if (!targetMember.childrenIds.includes(fromMember.id)) targetMember.childrenIds.push(fromMember.id);
+
+          // Nếu người Cha này đã có vợ, tự động gán người vợ làm Mẹ
+          if (targetMember.spouseIds && targetMember.spouseIds.length > 0) {
+            const wifeId = targetMember.spouseIds[0];
+            const wife = updatedMembers.find((m) => m.id === wifeId);
+            if (wife) {
+              fromMember.motherId = wife.id;
+              if (!wife.childrenIds) wife.childrenIds = [];
+              if (!wife.childrenIds.includes(fromMember.id)) wife.childrenIds.push(fromMember.id);
+            }
+          }
+          toastMsg = `Đã kết nối: ${targetMember.fullName} là Cha của ${fromMember.fullName}`;
+        }
+      } else if (portType === 'mother') {
+        // Kéo từ cổng Mẹ của fromMember tới targetMember
+        if (targetMember.gender === 'male') {
+          // Thả vào Nam -> hiểu là gán làm Cha của fromMember
+          fromMember.fatherId = targetMember.id;
+          if (!targetMember.childrenIds) targetMember.childrenIds = [];
+          if (!targetMember.childrenIds.includes(fromMember.id)) targetMember.childrenIds.push(fromMember.id);
+
+          // Nếu người Cha này đã có vợ, tự động gán người vợ làm Mẹ
+          if (targetMember.spouseIds && targetMember.spouseIds.length > 0) {
+            const wifeId = targetMember.spouseIds[0];
+            const wife = updatedMembers.find((m) => m.id === wifeId);
+            if (wife) {
+              fromMember.motherId = wife.id;
+              if (!wife.childrenIds) wife.childrenIds = [];
+              if (!wife.childrenIds.includes(fromMember.id)) wife.childrenIds.push(fromMember.id);
+            }
+          }
+          toastMsg = `Đã kết nối: ${targetMember.fullName} là Cha của ${fromMember.fullName}`;
+        } else {
+          // Thả vào Nữ -> gán làm Mẹ của fromMember
+          targetMember.gender = 'female';
+          fromMember.motherId = targetMember.id;
+          if (!targetMember.childrenIds) targetMember.childrenIds = [];
+          if (!targetMember.childrenIds.includes(fromMember.id)) targetMember.childrenIds.push(fromMember.id);
+
+          // Nếu người Mẹ này đã có chồng, tự động gán người chồng làm Cha
+          if (targetMember.spouseIds && targetMember.spouseIds.length > 0) {
+            const husbandId = targetMember.spouseIds[0];
+            const husband = updatedMembers.find((m) => m.id === husbandId);
+            if (husband) {
+              fromMember.fatherId = husband.id;
+              if (!husband.childrenIds) husband.childrenIds = [];
+              if (!husband.childrenIds.includes(fromMember.id)) husband.childrenIds.push(fromMember.id);
+            }
+          }
+          toastMsg = `Đã kết nối: ${targetMember.fullName} là Mẹ của ${fromMember.fullName}`;
+        }
+      } else if (portType === 'spouse') {
+        // Kéo cổng Tim nối Vợ / Chồng
+        if (!fromMember.spouseIds) fromMember.spouseIds = [];
+        if (!fromMember.spouseIds.includes(targetId)) fromMember.spouseIds.push(targetId);
+        if (!targetMember.spouseIds) targetMember.spouseIds = [];
+        if (!targetMember.spouseIds.includes(fromId)) targetMember.spouseIds.push(fromId);
+
+        const sameGen = Math.max(fromMember.generation || 1, targetMember.generation || 1);
+        fromMember.generation = sameGen;
+        targetMember.generation = sameGen;
+
+        if (fromMember.gender === 'male' && !targetMember.gender) targetMember.gender = 'female';
+        else if (fromMember.gender === 'female' && !targetMember.gender) targetMember.gender = 'male';
+
+        toastMsg = `Đã kết nối Vợ / Chồng: ${fromMember.fullName} ♥ ${targetMember.fullName}`;
+      } else if (portType === 'child') {
+        // Kéo từ cổng "+ Thêm Con" của Cha/Mẹ tới targetMember là Con
+        if (fromMember.gender === 'female') {
+          targetMember.motherId = fromMember.id;
+        } else {
+          targetMember.fatherId = fromMember.id;
+        }
+        if (!fromMember.childrenIds) fromMember.childrenIds = [];
+        if (!fromMember.childrenIds.includes(targetMember.id)) fromMember.childrenIds.push(targetMember.id);
+
+        // Nếu fromMember đã có vợ/chồng, tự động liên kết người phối ngẫu làm cha/mẹ còn lại
+        if (fromMember.spouseIds && fromMember.spouseIds.length > 0) {
+          const coParentId = fromMember.spouseIds[0];
+          const coParent = updatedMembers.find((m) => m.id === coParentId);
+          if (coParent) {
+            if (fromMember.gender === 'female') {
+              if (!targetMember.fatherId) targetMember.fatherId = coParent.id;
+            } else {
+              if (!targetMember.motherId) targetMember.motherId = coParent.id;
+            }
+            if (!coParent.childrenIds) coParent.childrenIds = [];
+            if (!coParent.childrenIds.includes(targetMember.id)) coParent.childrenIds.push(targetMember.id);
+          }
+        }
+        toastMsg = `Đã kết nối: ${targetMember.fullName} là Con của ${fromMember.fullName}`;
+      }
+
+      // 1. Đồng bộ quan hệ 2 chiều & Chuẩn hóa thế hệ
+      genealogyService.syncTwoWayRelationships(updatedMembers, fromMember);
+      // 2. Tự động sắp xếp sơ đồ: Cha mẹ ở giữa các con, vợ chồng cùng hàng
+      const laidOut = genealogyService.autoLayout(updatedMembers);
+      // 3. Lưu vào localStorage và cập nhật state
+      genealogyService.saveMembers(laidOut);
+      onMembersChange(laidOut);
+
+      if (toastMsg) {
+        setWireToast({ message: toastMsg, type: 'success' });
+      }
+    },
+    [members, onMembersChange]
+  );
+
   // Global Mouse Move & Mouse Up
   useEffect(() => {
-    const handleMouseUp = () => {
+    const handleMouseUp = (e: MouseEvent) => {
       if (dragState) {
         if (dragState.type === 'node' && dragState.memberId) {
           // Persist position for node and its spouses
@@ -307,7 +464,19 @@ export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
               });
             }
           }
+        } else if (dragState.type === 'wire' && dragState.memberId && dragState.wirePortType) {
+          // Nhả chuột khi đang kéo dây nối: kiểm tra thẻ đích
+          let targetId = hoveredWireTargetIdRef.current;
+          if (!targetId) {
+            const elem = document.elementFromPoint(e.clientX, e.clientY);
+            targetId = elem?.closest('[data-member-id]')?.getAttribute('data-member-id') || null;
+          }
+          if (targetId && targetId !== dragState.memberId) {
+            executeWireDrop(dragState.memberId, targetId, dragState.wirePortType);
+          }
         }
+        hoveredWireTargetIdRef.current = null;
+        setHoveredWireTargetId(null);
         setDragState(null);
       }
     };
@@ -318,7 +487,7 @@ export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
       // Fail-safe: Nếu chuột đã thả (buttons === 0: không còn nhấn giữ chuột)
       // thì kết thúc kéo ngay lập tức, tránh bị dính thẻ theo chuột khi đã buông tay
       if (e.buttons === 0) {
-        handleMouseUp();
+        handleMouseUp(e);
         return;
       }
 
@@ -353,6 +522,12 @@ export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
           y: (dragState.initialPanY || 0) + deltaY,
         });
       } else if (dragState.type === 'wire') {
+        const elem = document.elementFromPoint(e.clientX, e.clientY);
+        const cardElem = elem?.closest('[data-member-id]');
+        const foundId = cardElem?.getAttribute('data-member-id') || null;
+        const validTarget = foundId && foundId !== dragState.memberId ? foundId : null;
+        hoveredWireTargetIdRef.current = validTarget;
+        setHoveredWireTargetId(validTarget);
         setDragState((prev) => (prev ? { ...prev, currentMouseX: e.clientX, currentMouseY: e.clientY } : null));
       }
     };
@@ -366,117 +541,19 @@ export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
         window.removeEventListener('mouseup', handleMouseUp, true);
       };
     }
-  }, [dragState, zoom, members, onMembersChange, pan]);
+  }, [dragState, zoom, members, onMembersChange, pan, executeWireDrop]);
 
-  // Drop wire on a member to create link
+  // Drop wire on a member to create link (backup if mouseup directly hits node)
   const handleDropWireOnMember = useCallback(
     (targetId: string) => {
-      if (!dragState || dragState.type !== 'wire' || !dragState.memberId) return;
-      const fromId = dragState.memberId;
-      const portType = dragState.wirePortType;
-
-      if (fromId === targetId) return;
-
-      const fromMember = members.find((m) => m.id === fromId);
-      const targetMember = members.find((m) => m.id === targetId);
-      if (!fromMember || !targetMember) return;
-
-      // Link relation
-      if (portType === 'father') {
-        fromMember.fatherId = targetId;
-        targetMember.gender = 'male';
-        targetMember.generation = Math.max(1, (fromMember.generation || 2) - 1);
-        targetMember.y = fromMember.y - 270;
-        targetMember.x = fromMember.x - 130;
-        if (!targetMember.childrenIds) targetMember.childrenIds = [];
-        if (!targetMember.childrenIds.includes(fromMember.id)) targetMember.childrenIds.push(fromMember.id);
-        if (fromMember.motherId) {
-          const mother = members.find((m) => m.id === fromMember.motherId);
-          if (mother) {
-            if (!targetMember.spouseIds) targetMember.spouseIds = [];
-            if (!targetMember.spouseIds.includes(mother.id)) targetMember.spouseIds.push(mother.id);
-            if (!mother.spouseIds) mother.spouseIds = [];
-            if (!mother.spouseIds.includes(targetMember.id)) mother.spouseIds.push(targetMember.id);
-            targetMember.generation = mother.generation;
-            targetMember.y = mother.y;
-          }
-        }
-      } else if (portType === 'mother') {
-        fromMember.motherId = targetId;
-        targetMember.gender = 'female';
-        targetMember.generation = Math.max(1, (fromMember.generation || 2) - 1);
-        targetMember.y = fromMember.y - 270;
-        targetMember.x = fromMember.x + 130;
-        if (!targetMember.childrenIds) targetMember.childrenIds = [];
-        if (!targetMember.childrenIds.includes(fromMember.id)) targetMember.childrenIds.push(fromMember.id);
-        if (fromMember.fatherId) {
-          const father = members.find((m) => m.id === fromMember.fatherId);
-          if (father) {
-            if (!targetMember.spouseIds) targetMember.spouseIds = [];
-            if (!targetMember.spouseIds.includes(father.id)) targetMember.spouseIds.push(father.id);
-            if (!father.spouseIds) father.spouseIds = [];
-            if (!father.spouseIds.includes(targetMember.id)) father.spouseIds.push(targetMember.id);
-            targetMember.generation = father.generation;
-            targetMember.y = father.y;
-          }
-        }
-      } else if (portType === 'spouse') {
-        if (!fromMember.spouseIds) fromMember.spouseIds = [];
-        if (!fromMember.spouseIds.includes(targetId)) fromMember.spouseIds.push(targetId);
-        if (!targetMember.spouseIds) targetMember.spouseIds = [];
-        if (!targetMember.spouseIds.includes(fromMember.id)) targetMember.spouseIds.push(fromMember.id);
-
-        // VỢ CHỒNG BẮT BUỘC NGANG HÀNG NHAU (cùng generation và cùng Y)
-        const sameGen = Math.max(fromMember.generation || 1, targetMember.generation || 1);
-        fromMember.generation = sameGen;
-        targetMember.generation = sameGen;
-        targetMember.y = fromMember.y;
-        if (Math.abs(targetMember.x - fromMember.x) < 220 || targetMember.x < 220) {
-          targetMember.x = fromMember.x + 280;
-        }
-      } else if (portType === 'child') {
-        if (fromMember.gender === 'female') {
-          targetMember.motherId = fromMember.id;
-        } else {
-          targetMember.fatherId = fromMember.id;
-        }
-        if (!fromMember.childrenIds) fromMember.childrenIds = [];
-        if (!fromMember.childrenIds.includes(targetId)) fromMember.childrenIds.push(targetId);
-
-        // Nếu người cha/mẹ này đã có vợ/chồng -> tự động liên kết người phối ngẫu làm cha/mẹ còn lại
-        if (fromMember.spouseIds && fromMember.spouseIds.length > 0) {
-          const coParentId = fromMember.spouseIds[0];
-          const coParent = members.find((m) => m.id === coParentId);
-          if (coParent) {
-            if (fromMember.gender === 'female') {
-              if (!targetMember.fatherId) targetMember.fatherId = coParentId;
-            } else {
-              if (!targetMember.motherId) targetMember.motherId = coParentId;
-            }
-            if (!coParent.childrenIds) coParent.childrenIds = [];
-            if (!coParent.childrenIds.includes(targetId)) coParent.childrenIds.push(targetId);
-            // Đồng bộ thế hệ và hàng Y vợ chồng
-            const spouseGen = Math.max(fromMember.generation || 1, coParent.generation || 1);
-            fromMember.generation = spouseGen;
-            coParent.generation = spouseGen;
-            coParent.y = fromMember.y;
-          }
-        }
-
-        targetMember.generation = (fromMember.generation || 1) + 1;
-        targetMember.y = fromMember.y + 270;
-        if (targetMember.x < 220) {
-          const count = fromMember.childrenIds.length;
-          targetMember.x = fromMember.x + (count - 1) * 260 - 50;
-        }
-      }
-
-      genealogyService.syncTwoWayRelationships(members, fromMember);
-      genealogyService.saveMembers(members);
-      onMembersChange([...members]);
+      if (!dragState || dragState.type !== 'wire' || !dragState.memberId || !dragState.wirePortType) return;
+      if (dragState.memberId === targetId) return;
+      executeWireDrop(dragState.memberId, targetId, dragState.wirePortType);
+      hoveredWireTargetIdRef.current = null;
+      setHoveredWireTargetId(null);
       setDragState(null);
     },
-    [dragState, members, onMembersChange]
+    [dragState, executeWireDrop]
   );
 
   // Center on member when selected from search
@@ -791,6 +868,14 @@ export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
         backgroundPosition: `${pan.x}px ${pan.y}px`,
       }}
     >
+      {/* Toast thông báo kéo nối dây */}
+      {wireToast && (
+        <div className="absolute top-5 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 text-white font-semibold text-xs shadow-2xl animate-in fade-in slide-in-from-top-3 border border-emerald-400/30">
+          <span className="w-2 h-2 rounded-full bg-white animate-ping" />
+          <span>{wireToast.message}</span>
+        </div>
+      )}
+
       {/* ================= FLOATING TOOLBAR CONTROLS ================= */}
       <div
         className="absolute top-4 left-4 z-40 flex items-center gap-2 bg-card/95 backdrop-blur-md p-1.5 rounded-2xl border border-border shadow-xl"
@@ -1157,9 +1242,9 @@ export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
               d={`M ${tempWire.x1} ${tempWire.y1} C ${tempWire.x1} ${tempWire.y1 + 50}, ${tempWire.x2} ${tempWire.y2 - 50}, ${tempWire.x2} ${tempWire.y2}`}
               fill="none"
               stroke="#8b5cf6"
-              strokeWidth="3"
+              strokeWidth="3.5"
               strokeDasharray="6 4"
-              className="animate-pulse"
+              className="animate-pulse pointer-events-none"
             />
           )}
         </svg>
@@ -1170,6 +1255,7 @@ export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
             key={member.id}
             member={member}
             isSelected={selectedMemberId === member.id}
+            isWireDropTarget={hoveredWireTargetId === member.id}
             isCollapsed={collapsedMemberIds.has(member.id)}
             hasChildren={(directChildrenCountMap.get(member.id) || 0) > 0}
             descendantCount={descendantCountMap.get(member.id) || 0}

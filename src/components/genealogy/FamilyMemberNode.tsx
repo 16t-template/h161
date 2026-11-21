@@ -17,6 +17,7 @@ import { FamilyMember, RelationshipType } from '../../types/genealogy';
 interface FamilyMemberNodeProps {
   member: FamilyMember;
   isSelected?: boolean;
+  isWireDropTarget?: boolean;
   isCollapsed?: boolean;
   hasChildren?: boolean;
   descendantCount?: number;
@@ -35,6 +36,7 @@ interface FamilyMemberNodeProps {
 export const FamilyMemberNode: React.FC<FamilyMemberNodeProps> = memo(({
   member,
   isSelected,
+  isWireDropTarget,
   isCollapsed,
   hasChildren,
   descendantCount = 0,
@@ -51,9 +53,12 @@ export const FamilyMemberNode: React.FC<FamilyMemberNodeProps> = memo(({
 }) => {
   const isMale = member.gender === 'male';
   const isFemale = member.gender === 'female';
+  const dragStartPos = React.useRef<{ x: number; y: number } | null>(null);
 
   // Gender-based theme
-  const borderClass = isSelected
+  const borderClass = isWireDropTarget
+    ? 'border-emerald-500 ring-4 ring-emerald-500/60 shadow-2xl scale-[1.03] z-40'
+    : isSelected
     ? 'border-primary ring-2 ring-primary/40 shadow-xl'
     : isMale
     ? 'border-sky-500/40 hover:border-sky-500 shadow-md hover:shadow-lg'
@@ -75,13 +80,14 @@ export const FamilyMemberNode: React.FC<FamilyMemberNodeProps> = memo(({
 
   return (
     <div
+      data-member-id={member.id}
       style={{
         position: 'absolute',
         left: `${member.x}px`,
         top: `${member.y}px`,
         width: '240px',
       }}
-      className={`group select-none bg-card rounded-2xl border-2 ${borderClass} transition-shadow duration-150 z-20 cursor-grab active:cursor-grabbing`}
+      className={`group select-none bg-card rounded-2xl border-2 ${borderClass} transition-all duration-150 z-20 cursor-grab active:cursor-grabbing`}
       onMouseDown={(e) => {
         // Cho phép kéo thả khi nhấn chuột vào bất kỳ vị trí nào trên thẻ (trừ các nút bấm)
         if (e.button === 0 && !(e.target as HTMLElement).closest('button')) {
@@ -96,6 +102,13 @@ export const FamilyMemberNode: React.FC<FamilyMemberNodeProps> = memo(({
         onDropWireOnMember(member.id);
       }}
     >
+      {/* Badge thả chuột khi đang kéo dây nối tới thẻ này */}
+      {isWireDropTarget && (
+        <div className="absolute -top-7 left-1/2 -translate-x-1/2 z-50 px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-extrabold shadow-lg animate-bounce flex items-center gap-1 whitespace-nowrap pointer-events-none">
+          <span>✓ Thả chuột để kết nối</span>
+        </div>
+      )}
+
       {/* ================= PORT TRÊN (TOP): 2 NÚT THÊM CHA / MẸ ================= */}
       <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 flex items-center gap-1.5 z-30 opacity-90 group-hover:opacity-100 transition-opacity">
         {/* Nút + Cha */}
@@ -103,13 +116,18 @@ export const FamilyMemberNode: React.FC<FamilyMemberNodeProps> = memo(({
           type="button"
           onClick={(e) => {
             e.stopPropagation();
+            if (dragStartPos.current) {
+              const dist = Math.hypot(e.clientX - dragStartPos.current.x, e.clientY - dragStartPos.current.y);
+              if (dist > 6) return;
+            }
             onQuickAdd(member.id, 'father');
           }}
           onMouseDown={(e) => {
             e.stopPropagation();
+            dragStartPos.current = { x: e.clientX, y: e.clientY };
             onStartWireDrag(e, member.id, 'father');
           }}
-          title="Thêm Cha (hoặc kéo dây tới người cha)"
+          title="Thêm Cha (hoặc kéo dây thả tới người cha để liên kết)"
           className="flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-bold shadow-md hover:scale-105 active:scale-95 transition-all cursor-pointer"
         >
           <Plus className="w-2.5 h-2.5 stroke-[3]" />
@@ -121,13 +139,18 @@ export const FamilyMemberNode: React.FC<FamilyMemberNodeProps> = memo(({
           type="button"
           onClick={(e) => {
             e.stopPropagation();
+            if (dragStartPos.current) {
+              const dist = Math.hypot(e.clientX - dragStartPos.current.x, e.clientY - dragStartPos.current.y);
+              if (dist > 6) return;
+            }
             onQuickAdd(member.id, 'mother');
           }}
           onMouseDown={(e) => {
             e.stopPropagation();
+            dragStartPos.current = { x: e.clientX, y: e.clientY };
             onStartWireDrag(e, member.id, 'mother');
           }}
-          title="Thêm Mẹ (hoặc kéo dây tới người mẹ)"
+          title="Thêm Mẹ (hoặc kéo dây thả tới người mẹ để liên kết)"
           className="flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-pink-600 hover:bg-pink-700 text-white text-[10px] font-bold shadow-md hover:scale-105 active:scale-95 transition-all cursor-pointer"
         >
           <Plus className="w-2.5 h-2.5 stroke-[3]" />
@@ -141,13 +164,18 @@ export const FamilyMemberNode: React.FC<FamilyMemberNodeProps> = memo(({
           type="button"
           onClick={(e) => {
             e.stopPropagation();
+            if (dragStartPos.current) {
+              const dist = Math.hypot(e.clientX - dragStartPos.current.x, e.clientY - dragStartPos.current.y);
+              if (dist > 6) return;
+            }
             onQuickAdd(member.id, 'spouse');
           }}
           onMouseDown={(e) => {
             e.stopPropagation();
+            dragStartPos.current = { x: e.clientX, y: e.clientY };
             onStartWireDrag(e, member.id, 'spouse');
           }}
-          title={isMale ? 'Thêm Vợ (kéo nối phối ngẫu)' : 'Thêm Chồng (kéo nối phối ngẫu)'}
+          title={isMale ? 'Thêm Vợ (hoặc kéo dây nối phối ngẫu)' : 'Thêm Chồng (hoặc kéo dây nối phối ngẫu)'}
           className="flex items-center justify-center w-6 h-6 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold shadow-md hover:scale-110 active:scale-95 transition-all cursor-pointer"
         >
           <Heart className="w-3 h-3 fill-current" />
@@ -363,13 +391,18 @@ export const FamilyMemberNode: React.FC<FamilyMemberNodeProps> = memo(({
           type="button"
           onClick={(e) => {
             e.stopPropagation();
+            if (dragStartPos.current) {
+              const dist = Math.hypot(e.clientX - dragStartPos.current.x, e.clientY - dragStartPos.current.y);
+              if (dist > 6) return;
+            }
             onQuickAdd(member.id, 'child');
           }}
           onMouseDown={(e) => {
             e.stopPropagation();
+            dragStartPos.current = { x: e.clientX, y: e.clientY };
             onStartWireDrag(e, member.id, 'child');
           }}
-          title="Thêm Con (hoặc kéo dây tới con cái)"
+          title="Thêm Con (hoặc kéo dây thả tới người con để liên kết)"
           className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold shadow-md hover:scale-105 active:scale-95 transition-all cursor-pointer"
         >
           <Plus className="w-2.5 h-2.5 stroke-[3]" />
