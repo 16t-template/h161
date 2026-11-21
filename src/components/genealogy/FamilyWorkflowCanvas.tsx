@@ -104,52 +104,109 @@ const getAllDescendantIdsOf = (rootId: string, allMembers: FamilyMember[]): Set<
   return descendants;
 };
 
-// Helper tìm toàn bộ thành viên có quan hệ HUYẾT THỐNG RUỘT THỊT với rootId
-// (Chỉ đi qua liên kết huyết thống Cha/Mẹ <-> Con, TUYỆT ĐỐI KHÔNG đi qua dâu/rể/phối ngẫu)
+// Helper tìm toàn bộ thành viên theo yêu cầu:
+// 1. Bản thân người được chọn & phối ngẫu
+// 2. Tổ tiên trực hệ đi ngược lên (Cha, Mẹ, Ông, Bà...)
+// 3. Anh chị em ruột của người được chọn
+// 4. TẤT CẢ CON CHÁU TRỰC HỆ đi xuôi xuống từ người được chọn (Con, Cháu, Chắt...)
+// TUYỆT ĐỐI KHÔNG HIỂN THỊ CON CHÁU CỦA ANH CHỊ EM!
 const getBloodlineMemberIds = (rootId: string, allMembers: FamilyMember[]): Set<string> => {
   const memberMap = new Map<string, FamilyMember>(allMembers.map((m) => [m.id, m]));
   const root = memberMap.get(rootId);
   if (!root) return new Set();
 
-  const bloodline = new Set<string>();
+  const result = new Set<string>();
 
-  // 1. Tìm tất cả tổ tiên huyết thống trực hệ của rootId (đi ngược lên qua Cha và Mẹ)
-  const ancestors = new Set<string>();
+  // 1. Bản thân người được chọn & phối ngẫu
+  result.add(rootId);
+  if (root.spouseIds) {
+    root.spouseIds.forEach((spId) => {
+      if (memberMap.has(spId)) result.add(spId);
+    });
+  }
+
+  // 2. Tổ tiên trực hệ đi ngược lên qua Cha và Mẹ
+  const directAncestors = new Set<string>();
   const ancestorQueue: string[] = [rootId];
   while (ancestorQueue.length > 0) {
     const curId = ancestorQueue.shift()!;
-    ancestors.add(curId);
     const cur = memberMap.get(curId);
     if (!cur) continue;
 
-    if (cur.fatherId && memberMap.has(cur.fatherId) && !ancestors.has(cur.fatherId)) {
+    if (cur.fatherId && memberMap.has(cur.fatherId) && !directAncestors.has(cur.fatherId)) {
+      directAncestors.add(cur.fatherId);
       ancestorQueue.push(cur.fatherId);
     }
-    if (cur.motherId && memberMap.has(cur.motherId) && !ancestors.has(cur.motherId)) {
+    if (cur.motherId && memberMap.has(cur.motherId) && !directAncestors.has(cur.motherId)) {
+      directAncestors.add(cur.motherId);
       ancestorQueue.push(cur.motherId);
     }
   }
 
-  // 2. Từ tất cả các tổ tiên của rootId, tìm tất cả hậu duệ huyết thống (đi xuôi xuống qua Con)
-  // Bao gồm: Bản thân rootId, Tổ tiên (Cha, Mẹ, Ông, Bà...), Anh chị em ruột, Con cái, Cháu chắt ruột, Chú bác cô dì và anh em họ ruột.
-  // TUYỆT ĐỐI KHÔNG QUA SPOUSE -> ĐÚNG CHUẨN RUỘT THỊT!
-  const descendantQueue: string[] = Array.from(ancestors);
-  const visitedDescendants = new Set<string>(ancestors);
+  directAncestors.forEach((aId) => {
+    result.add(aId);
+    // Kèm phối ngẫu của tổ tiên trực hệ (để có đủ cụ ông, cụ bà)
+    const anc = memberMap.get(aId);
+    if (anc?.spouseIds) {
+      anc.spouseIds.forEach((spId) => {
+        if (memberMap.has(spId)) result.add(spId);
+      });
+    }
+  });
+
+  // 3. Anh chị em ruột của rootId (con của Cha hoặc Mẹ trực tiếp của rootId)
+  const siblings = new Set<string>();
+  if (root.fatherId) {
+    const fatherChildren = getDirectChildrenOf(root.fatherId, allMembers, memberMap);
+    fatherChildren.forEach((sId) => {
+      if (sId !== rootId) siblings.add(sId);
+    });
+  }
+  if (root.motherId) {
+    const motherChildren = getDirectChildrenOf(root.motherId, allMembers, memberMap);
+    motherChildren.forEach((sId) => {
+      if (sId !== rootId) siblings.add(sId);
+    });
+  }
+
+  siblings.forEach((sId) => {
+    result.add(sId);
+    // Kèm phối ngẫu của anh chị em (để đi cùng hàng ngang)
+    const sib = memberMap.get(sId);
+    if (sib?.spouseIds) {
+      sib.spouseIds.forEach((spId) => {
+        if (memberMap.has(spId)) result.add(spId);
+      });
+    }
+  });
+  // CHÚ Ý QUAN TRỌNG: TUYỆT ĐỐI KHÔNG DUYỆT CON CHÁU CỦA SIBLINGS!
+  // Con cháu của anh chị em sẽ không được đưa vào danh sách hiển thị.
+
+  // 4. Tất cả con cháu trực hệ (CHỈ DUYỆT XUỐNG TỪ rootId)
+  const descendantQueue: string[] = [rootId];
+  const visitedDescendants = new Set<string>([rootId]);
 
   while (descendantQueue.length > 0) {
     const curId = descendantQueue.shift()!;
-    bloodline.add(curId);
-
     const children = getDirectChildrenOf(curId, allMembers, memberMap);
     for (const cId of children) {
       if (!visitedDescendants.has(cId)) {
         visitedDescendants.add(cId);
+        result.add(cId);
         descendantQueue.push(cId);
+
+        // Kèm phối ngẫu của con cháu trực hệ (dâu/rể trực hệ)
+        const childMem = memberMap.get(cId);
+        if (childMem?.spouseIds) {
+          childMem.spouseIds.forEach((spId) => {
+            if (memberMap.has(spId)) result.add(spId);
+          });
+        }
       }
     }
   }
 
-  return bloodline;
+  return result;
 };
 
 export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
@@ -862,7 +919,7 @@ export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
         <div className="absolute top-18 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 px-4 py-2 rounded-2xl bg-blue-600/95 text-white shadow-2xl border border-blue-400/40 text-xs font-semibold backdrop-blur-md select-none animate-bounce-subtle">
           <Eye className="w-4 h-4 text-sky-200 shrink-0" />
           <span>
-            Đang hiển thị dòng họ ruột thịt của: <strong className="font-bold underline text-white">{bloodlineFocusMember.fullName}</strong> ({bloodlineMemberIds?.size || 0} người)
+            Đang hiển thị con cháu trực hệ & anh chị em của: <strong className="font-bold underline text-white">{bloodlineFocusMember.fullName}</strong> ({bloodlineMemberIds?.size || 0} người)
           </span>
           <button
             type="button"

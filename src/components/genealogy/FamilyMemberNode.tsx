@@ -219,8 +219,8 @@ export const FamilyMemberNode: React.FC<FamilyMemberNodeProps> = memo(({
               }}
               title={
                 isBloodlineFocused
-                  ? `Đang lọc dòng họ ruột thịt: Bấm để hiện lại toàn bộ gia phả`
-                  : `Bấm vào con mắt để chỉ xem những người liên quan ruột thịt với ${member.fullName} (Ẩn người ngoài/dâu rể)`
+                  ? `Đang lọc trực hệ: Bấm để hiện lại toàn bộ gia phả`
+                  : `Bấm vào con mắt để xem con cháu trực hệ và anh chị em của ${member.fullName} (Ẩn con cháu của anh chị em)`
               }
               className={`p-1 rounded-md transition-all cursor-pointer flex items-center justify-center ${
                 isBloodlineFocused
