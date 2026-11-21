@@ -1,5 +1,5 @@
 import { FamilyMember, RelationshipType, FamilyTreeStats } from '../types/genealogy';
-import { createGenealogyFromEmployees, INITIAL_FAMILY_MEMBERS } from '../data/genealogy';
+import { createGenealogyFromEmployees, INITIAL_FAMILY_MEMBERS, isMemberUnlinked } from '../data/genealogy';
 import { employeeService } from './employeeService';
 import { generateId } from '../utils/idGenerator';
 
@@ -337,39 +337,240 @@ export const genealogyService = {
     return newMember;
   },
 
-  // Sắp xếp tự động cây gia phả theo tầng thế hệ (Auto-Layout)
+  // Sắp xếp tự động cây gia phả:
+  // 1. Người chưa liên kết: Xếp thành 1 CỘT BÊN TRÁI (x = 60, y = 80 + idx * 180)
+  // 2. Người đã liên kết: Gom thành các CÂY GIA PHẢ ở giữa (x >= 420), có thể có nhiều cây độc lập cạnh nhau
   autoLayout: (members: FamilyMember[]): FamilyMember[] => {
-    // Nhóm theo đời
-    const byGen: Record<number, FamilyMember[]> = {};
-    members.forEach((m) => {
-      const g = m.generation || 1;
-      if (!byGen[g]) byGen[g] = [];
-      byGen[g].push(m);
+    const updated = members.map((m) => ({ ...m }));
+    const memberMap = new Map<string, FamilyMember>();
+    updated.forEach((m) => memberMap.set(m.id, m));
+
+    const unlinked: FamilyMember[] = [];
+    const linked: FamilyMember[] = [];
+
+    updated.forEach((m) => {
+      if (isMemberUnlinked(m)) {
+        unlinked.push(m);
+      } else {
+        linked.push(m);
+      }
     });
 
-    const generations = Object.keys(byGen)
-      .map(Number)
-      .sort((a, b) => a - b);
-
-    const CARD_WIDTH = 260;
-    const CARD_GAP_X = 50;
-    const ROW_GAP_Y = 270;
+    // 1. Xếp những người chưa liên kết thành cột bên trái
+    const UNLINKED_X = 60;
     const START_Y = 80;
+    const CARD_HEIGHT_WITH_GAP = 180;
 
-    const updated = [...members];
+    unlinked.forEach((m, idx) => {
+      m.x = UNLINKED_X;
+      m.y = START_Y + idx * CARD_HEIGHT_WITH_GAP;
+    });
 
-    generations.forEach((gen, rowIdx) => {
-      const list = byGen[gen];
-      const totalWidth = list.length * CARD_WIDTH + (list.length - 1) * CARD_GAP_X;
-      const startX = Math.max(80, 800 - totalWidth / 2);
+    // Nếu không có ai liên kết thì lưu và trả về luôn
+    if (linked.length === 0) {
+      genealogyService.saveMembers(updated);
+      return updated;
+    }
 
-      list.forEach((m, colIdx) => {
-        const target = updated.find((u) => u.id === m.id);
-        if (target) {
-          target.x = Math.round(startX + colIdx * (CARD_WIDTH + CARD_GAP_X));
-          target.y = Math.round(START_Y + rowIdx * ROW_GAP_Y);
+    // 2. Gom những người đã liên kết thành các Cây độc lập (Connected Components)
+    const visited = new Set<string>();
+    const trees: FamilyMember[][] = [];
+
+    linked.forEach((m) => {
+      if (visited.has(m.id)) return;
+
+      const currentTree: FamilyMember[] = [];
+      const queue: string[] = [m.id];
+      visited.add(m.id);
+
+      while (queue.length > 0) {
+        const curId = queue.shift()!;
+        const cur = memberMap.get(curId);
+        if (!cur) continue;
+        currentTree.push(cur);
+
+        const neighbors: string[] = [];
+        if (cur.fatherId && memberMap.has(cur.fatherId)) neighbors.push(cur.fatherId);
+        if (cur.motherId && memberMap.has(cur.motherId)) neighbors.push(cur.motherId);
+        if (cur.spouseIds) {
+          cur.spouseIds.forEach((sid) => {
+            if (memberMap.has(sid)) neighbors.push(sid);
+          });
+        }
+        if (cur.childrenIds) {
+          cur.childrenIds.forEach((cid) => {
+            if (memberMap.has(cid)) neighbors.push(cid);
+          });
+        }
+
+        neighbors.forEach((nbrId) => {
+          if (!visited.has(nbrId)) {
+            visited.add(nbrId);
+            queue.push(nbrId);
+          }
+        });
+      }
+
+      if (currentTree.length > 0) {
+        trees.push(currentTree);
+      }
+    });
+
+    // 3. Sắp xếp các cây ở giữa (Bắt đầu từ x = 420 để chừa khoảng trống cho cột bên trái)
+    const START_TREE_X = 420;
+    const CARD_WIDTH = 240;
+    const CARD_GAP_X = 40;
+    const ROW_GAP_Y = 270;
+    const TREE_GAP_X = 140;
+
+    let currentTreeStartX = START_TREE_X;
+
+    trees.forEach((treeMembers) => {
+      const treeIds = new Set(treeMembers.map((m) => m.id));
+
+      // Tính bậc thế hệ (generation level) cho các thành viên trong cây
+      const levels = new Map<string, number>();
+      const roots = treeMembers.filter((m) => {
+        const hasParentInTree =
+          (m.fatherId && treeIds.has(m.fatherId)) || (m.motherId && treeIds.has(m.motherId));
+        return !hasParentInTree;
+      });
+
+      const initialRoots = roots.length > 0 ? roots : [treeMembers[0]];
+      initialRoots.forEach((r) => levels.set(r.id, 1));
+
+      // Lan truyền level qua con cái và vợ chồng
+      let changed = true;
+      let iterations = 0;
+      while (changed && iterations < 50) {
+        changed = false;
+        iterations++;
+
+        treeMembers.forEach((person) => {
+          const personLevel = levels.get(person.id);
+
+          if (personLevel !== undefined) {
+            // Lan sang con cái
+            if (person.childrenIds) {
+              person.childrenIds.forEach((cId) => {
+                if (treeIds.has(cId)) {
+                  const currentChildLevel = levels.get(cId);
+                  const expectedLevel = personLevel + 1;
+                  if (currentChildLevel === undefined || currentChildLevel < expectedLevel) {
+                    levels.set(cId, expectedLevel);
+                    changed = true;
+                  }
+                }
+              });
+            }
+
+            // Lan sang vợ/chồng (cùng level)
+            if (person.spouseIds) {
+              person.spouseIds.forEach((sId) => {
+                if (treeIds.has(sId)) {
+                  const currentSpouseLevel = levels.get(sId);
+                  if (currentSpouseLevel === undefined) {
+                    levels.set(sId, personLevel);
+                    changed = true;
+                  }
+                }
+              });
+            }
+          } else {
+            // Kiểm tra cha mẹ
+            let parentLevel: number | undefined = undefined;
+            if (person.fatherId && levels.has(person.fatherId)) {
+              parentLevel = levels.get(person.fatherId);
+            }
+            if (person.motherId && levels.has(person.motherId)) {
+              const mLevel = levels.get(person.motherId);
+              if (mLevel !== undefined && (parentLevel === undefined || mLevel > parentLevel)) {
+                parentLevel = mLevel;
+              }
+            }
+            if (parentLevel !== undefined) {
+              levels.set(person.id, parentLevel + 1);
+              changed = true;
+            }
+          }
+        });
+      }
+
+      // Đảm bảo mọi thành viên trong cây đều có level
+      treeMembers.forEach((m) => {
+        if (!levels.has(m.id)) {
+          levels.set(m.id, m.generation || 1);
         }
       });
+
+      // Chuẩn hóa level tối thiểu là 1
+      let minL = Infinity;
+      treeMembers.forEach((m) => {
+        const l = levels.get(m.id) || 1;
+        if (l < minL) minL = l;
+      });
+      if (minL === Infinity) minL = 1;
+
+      // Gom theo level
+      const byLevel: Record<number, FamilyMember[]> = {};
+      treeMembers.forEach((m) => {
+        const normLevel = Math.max(1, (levels.get(m.id) || 1) - minL + 1);
+        m.generation = normLevel;
+        if (!byLevel[normLevel]) byLevel[normLevel] = [];
+        byLevel[normLevel].push(m);
+      });
+
+      const sortedLevels = Object.keys(byLevel)
+        .map(Number)
+        .sort((a, b) => a - b);
+
+      // Tính chiều rộng lớn nhất của cây này
+      let maxMembersInLevel = 0;
+      sortedLevels.forEach((lvl) => {
+        if (byLevel[lvl].length > maxMembersInLevel) {
+          maxMembersInLevel = byLevel[lvl].length;
+        }
+      });
+
+      const treeWidth = Math.max(
+        CARD_WIDTH,
+        maxMembersInLevel * CARD_WIDTH + (maxMembersInLevel - 1) * CARD_GAP_X
+      );
+
+      // Định vị từng hàng thế hệ trong cây
+      sortedLevels.forEach((lvl) => {
+        const membersInRow = byLevel[lvl];
+        const rowWidth = membersInRow.length * CARD_WIDTH + (membersInRow.length - 1) * CARD_GAP_X;
+        const rowStartX = currentTreeStartX + Math.max(0, (treeWidth - rowWidth) / 2);
+        const rowY = START_Y + (lvl - 1) * ROW_GAP_Y;
+
+        // Xếp vợ chồng kề nhau
+        const orderedMembers: FamilyMember[] = [];
+        const placed = new Set<string>();
+
+        membersInRow.forEach((person) => {
+          if (placed.has(person.id)) return;
+          orderedMembers.push(person);
+          placed.add(person.id);
+
+          if (person.spouseIds) {
+            person.spouseIds.forEach((sId) => {
+              const spouse = membersInRow.find((cand) => cand.id === sId);
+              if (spouse && !placed.has(spouse.id)) {
+                orderedMembers.push(spouse);
+                placed.add(spouse.id);
+              }
+            });
+          }
+        });
+
+        orderedMembers.forEach((m, colIdx) => {
+          m.x = Math.round(rowStartX + colIdx * (CARD_WIDTH + CARD_GAP_X));
+          m.y = rowY;
+        });
+      });
+
+      currentTreeStartX += treeWidth + TREE_GAP_X;
     });
 
     genealogyService.saveMembers(updated);

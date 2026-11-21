@@ -9,8 +9,10 @@ import {
   Heart,
   Crosshair,
   Users,
+  GitFork,
 } from 'lucide-react';
 import { FamilyMember, RelationshipType } from '../../types/genealogy';
+import { isMemberUnlinked } from '../../data/genealogy';
 import { FamilyMemberNode } from './FamilyMemberNode';
 import { genealogyService } from '../../services/genealogyService';
 
@@ -214,17 +216,23 @@ export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
     setPan({ x: targetPanX, y: targetPanY });
   };
 
-  // Center view on all members
+  // Phân loại thành viên chưa liên kết (ở cột trái) và đã liên kết (ở các cây giữa)
+  const unlinkedMembers = useMemo(() => members.filter(isMemberUnlinked), [members]);
+  const linkedMembers = useMemo(() => members.filter((m) => !isMemberUnlinked(m)), [members]);
+
+  // Center view on members (ưu tiên cây liên kết nếu có)
   const handleCenterView = () => {
     if (members.length === 0 || !containerRef.current) return;
     const rect = containerRef.current.getBoundingClientRect();
+
+    const targetMembers = linkedMembers.length > 0 ? linkedMembers : members;
 
     let minX = Infinity;
     let maxX = -Infinity;
     let minY = Infinity;
     let maxY = -Infinity;
 
-    members.forEach((m) => {
+    targetMembers.forEach((m) => {
       if (m.x < minX) minX = m.x;
       if (m.x > maxX) maxX = m.x;
       if (m.y < minY) minY = m.y;
@@ -240,11 +248,11 @@ export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
     });
   };
 
-  // Auto Layout
+  // Auto Layout: Xếp người chưa liên kết vào cột trái, xếp các cây gia phả ở giữa
   const handleAutoLayout = () => {
     const reorganized = genealogyService.autoLayout(members);
     onMembersChange([...reorganized]);
-    setTimeout(handleCenterView, 50);
+    setTimeout(handleCenterView, 80);
   };
 
   // Reset data to default / employees
@@ -465,11 +473,11 @@ export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
         <button
           type="button"
           onClick={handleAutoLayout}
-          title="Tự động xếp cây theo thế hệ"
+          title="Tự động sắp xếp: Người chưa liên kết vào cột trái, các cây gia phả ở giữa"
           className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer flex items-center gap-1 text-xs font-medium"
         >
           <Sparkles className="w-4 h-4 text-purple-500" />
-          <span className="hidden sm:inline">Sắp xếp thế hệ</span>
+          <span className="hidden sm:inline">Sắp xếp sơ đồ</span>
         </button>
 
         {/* Sync from DSNV button */}
@@ -543,6 +551,42 @@ export const FamilyWorkflowCanvas: React.FC<FamilyWorkflowCanvasProps> = ({
           height: '100%',
         }}
       >
+        {/* ================= CỘT BÊN TRÁI: KHU VỰC THÀNH VIÊN CHƯA LIÊN KẾT ================= */}
+        {unlinkedMembers.length > 0 && (
+          <div
+            style={{
+              position: 'absolute',
+              left: '40px',
+              top: '40px',
+              width: '280px',
+              height: `${Math.max(500, unlinkedMembers.length * 180 + 80)}px`,
+              pointerEvents: 'none',
+            }}
+            className="rounded-3xl border-2 border-dashed border-sky-500/25 bg-sky-500/[0.02] p-2 flex flex-col items-center select-none"
+          >
+            <div className="sticky top-2 px-3 py-1 rounded-full bg-card/90 backdrop-blur-xs border border-border shadow-xs flex items-center gap-1.5 text-[11px] font-bold text-muted-foreground z-10">
+              <Users className="w-3.5 h-3.5 text-blue-500" />
+              <span>Chưa liên kết ({unlinkedMembers.length})</span>
+            </div>
+          </div>
+        )}
+
+        {/* ================= KHU VỰC CÁC CÂY GIA PHẢ Ở GIỮA ================= */}
+        {linkedMembers.length > 0 && (
+          <div
+            style={{
+              position: 'absolute',
+              left: '420px',
+              top: '40px',
+              pointerEvents: 'none',
+            }}
+            className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-card/90 backdrop-blur-xs border border-border shadow-xs text-[11px] font-bold text-muted-foreground select-none z-10"
+          >
+            <GitFork className="w-3.5 h-3.5 text-purple-500" />
+            <span>Khu vực Cây gia phả ({linkedMembers.length} người)</span>
+          </div>
+        )}
+
         {/* ================= SVG WIRES / CABLES LAYER ================= */}
         <svg
           className="absolute inset-0 pointer-events-none w-full h-full overflow-visible"
