@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:extension": "tsc && vite build --mode extension",
+    "build:all": "npm run build && npm run build:extension",
     "preview": "vite preview",
     "preview:cloudflare": "wrangler dev",
     "secret:cloudflare": "node scripts/set-cloudflare-secret.mjs",

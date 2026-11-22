@@ -1,5 +1,6 @@
 import { taskService } from './taskService';
 import { calendarService } from './calendarService';
+import { getCurrentPath, toAppUrl } from '../utils/platform';
 
 export interface NotificationSettings {
   enabled: boolean;
@@ -129,8 +130,8 @@ export const notificationService = {
       const notif = new Notification(title, notificationPayload);
       notif.onclick = () => {
         window.focus();
-        if (targetUrl && window.location.pathname !== targetUrl) {
-          window.location.href = targetUrl;
+        if (targetUrl && getCurrentPath() !== targetUrl) {
+          window.location.href = toAppUrl(targetUrl);
         }
         notif.close();
       };

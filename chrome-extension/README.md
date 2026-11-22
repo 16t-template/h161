@@ -4,6 +4,22 @@ Tiện ích mở rộng **ERP PassVault** giúp quản lý mật khẩu an toàn
 
 ---
 
+## 0. Bản đầy đủ: ERP Web + PassVault trong một Extension
+
+Dự án build được thành **2 dạng từ cùng một mã nguồn**:
+
+| Dạng | Lệnh | Thư mục kết quả |
+|------|------|-----------------|
+| Website (Cloudflare/Vercel) | `npm run build` | `dist/` |
+| Extension (Chrome/Edge/Cốc Cốc) | `npm run build:extension` | `dist-extension/` |
+| Cả hai | `npm run build:all` | `dist/` + `dist-extension/` |
+
+- Bản extension chứa toàn bộ ứng dụng ERP (`index.html`) cùng popup PassVault. Bấm nút **Mở ERP** trong popup để mở ERP ngay trong trình duyệt.
+- Trong extension, ERP gọi API của bản web đã deploy (mặc định `https://h161.lamq616.workers.dev`). Muốn đổi máy chủ thì đặt biến `VITE_API_BASE` (ví dụ trong `.env.extension`) rồi build lại.
+- Khi cài, chọn thư mục **`dist-extension`** ở bước *Load unpacked* (không chọn `chrome-extension`, thư mục đó chỉ chứa mã nguồn của popup).
+
+---
+
 ## 1. Tính năng nổi bật
 
 1. **Xem & Quản lý toàn bộ Mật khẩu trực tiếp trên Extension**:
@@ -43,8 +59,8 @@ Tiện ích mở rộng **ERP PassVault** giúp quản lý mật khẩu an toàn
 
 ### Bước 3: Tải Tiện ích đã giải nén (Load unpacked)
 - Nhấn vào nút **"Load unpacked"** (Tải tiện ích đã giải nén) ở góc trên bên trái.
-- Chọn thư mục `chrome-extension` trong dự án:
-  `d:\tải xuống 2\h161 react\chrome-extension`
+- Chạy `npm run build:extension`, rồi chọn thư mục `dist-extension` trong dự án:
+  `d:\tải xuống 2\h161 react\dist-extension`
 
 ### Bước 4: Ghim Tiện ích lên thanh công cụ
 - Nhấn vào biểu tượng hình **Mảnh ghép** (Extensions) ở góc trên bên phải trình duyệt.

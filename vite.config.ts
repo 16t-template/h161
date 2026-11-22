@@ -1,4 +1,6 @@
-import { defineConfig, Plugin } from 'vite';
+import { defineConfig, loadEnv, Plugin } from 'vite';
+import { cpSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 
 function sheetsApiPlugin(): Plugin {
@@ -60,7 +62,59 @@ function sheetsApiPlugin(): Plugin {
   };
 }
 
+const DEFAULT_API_BASE = 'https://h161.lamq616.workers.dev';
+
+/**
+ * `vite build --mode extension` → dist-extension/: the full ERP app (index.html)
+ * plus the PassVault popup/background/content scripts from chrome-extension/,
+ * with a manifest that lets the app call the deployed API.
+ */
+function browserExtensionPlugin(outDir: string, apiBase: string): Plugin {
+  return {
+    name: 'erp-browser-extension',
+    apply: 'build',
+    closeBundle() {
+      const src = resolve(__dirname, 'chrome-extension');
+      cpSync(src, outDir, {
+        recursive: true,
+        filter: (file) => !file.endsWith('README.md') && !file.endsWith('manifest.json'),
+      });
+      // Web-only PWA files are not used inside the extension.
+      for (const f of ['sw.js', 'site.webmanifest']) {
+        const p = resolve(outDir, f);
+        if (existsSync(p)) rmSync(p);
+      }
+
+      const manifest = JSON.parse(readFileSync(resolve(src, 'manifest.json'), 'utf-8'));
+      const apiOrigin = new URL(apiBase).origin;
+      manifest.name = 'ERP H161 - Quản lý doanh nghiệp & PassVault';
+      manifest.description =
+        'Hệ thống ERP H161 chạy ngay trong trình duyệt, kèm PassVault quản lý mật khẩu & tự động điền.';
+      manifest.permissions = Array.from(new Set([...(manifest.permissions || []), 'notifications']));
+      manifest.host_permissions = Array.from(new Set([...(manifest.host_permissions || []), `${apiOrigin}/*`]));
+      manifest.content_security_policy = {
+        extension_pages: "script-src 'self'; object-src 'self'",
+      };
+      writeFileSync(resolve(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
+    },
+  };
+}
+
 // https://vitejs.dev/config/
-export default defineConfig({
-  plugins: [react(), sheetsApiPlugin()],
+export default defineConfig(({ mode }) => {
+  if (mode === 'extension') {
+    const env = loadEnv(mode, process.cwd(), 'VITE_');
+    const apiBase = env.VITE_API_BASE || DEFAULT_API_BASE;
+    const outDir = resolve(__dirname, 'dist-extension');
+    return {
+      base: './',
+      define: { 'import.meta.env.VITE_API_BASE': JSON.stringify(apiBase) },
+      build: { outDir, emptyOutDir: true, modulePreload: { polyfill: false } },
+      plugins: [react(), browserExtensionPlugin(outDir, apiBase)],
+    };
+  }
+
+  return {
+    plugins: [react(), sheetsApiPlugin()],
+  };
 });

@@ -33,23 +33,19 @@ import { FINANCE_SECTIONS } from './data/finance';
 import { SYSTEM_SECTIONS } from './data/system';
 import { notificationService } from './services/notificationService';
 import { triggerService } from './services/triggerService';
+import { getCurrentPath, toAppUrl } from './utils/platform';
 
 const AppContent: React.FC = () => {
   const { isAuthenticated, isCheckingAuth, currentUser } = useAuth();
 
   // Initialize current path from browser URL bar
-  const [currentPath, setCurrentPath] = useState<string>(() => {
-    if (typeof window !== 'undefined' && window.location.pathname) {
-      return window.location.pathname;
-    }
-    return '/';
-  });
+  const [currentPath, setCurrentPath] = useState<string>(() => getCurrentPath());
 
   // Navigate with browser History API pushState
   const handleNavigate = useCallback((path: string) => {
     if (path !== currentPath) {
       if (typeof window !== 'undefined') {
-        window.history.pushState({ path }, '', path);
+        window.history.pushState({ path }, '', toAppUrl(path));
       }
       setCurrentPath(path);
     }
@@ -58,8 +54,7 @@ const AppContent: React.FC = () => {
   // Listen to browser Back / Forward buttons
   useEffect(() => {
     const handlePopState = () => {
-      const path = window.location.pathname || '/';
-      setCurrentPath(path);
+      setCurrentPath(getCurrentPath());
     };
 
     window.addEventListener('popstate', handlePopState);

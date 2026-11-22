@@ -111,8 +111,18 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   // Open ERP Web button
-  document.getElementById('btn-open-erp').addEventListener('click', () => {
-    chrome.tabs.create({ url: 'http://localhost:5173/mat-khau' });
+  // Built with `npm run build:extension` the full ERP app ships inside the extension
+  // (index.html); otherwise fall back to the deployed website.
+  document.getElementById('btn-open-erp').addEventListener('click', async () => {
+    const bundledApp = chrome.runtime.getURL('index.html');
+    let url = 'https://h161.lamq616.workers.dev/mat-khau';
+    try {
+      const res = await fetch(bundledApp, { method: 'HEAD' });
+      if (res.ok) url = bundledApp + '#/mat-khau';
+    } catch (_) {
+      /* app not bundled */
+    }
+    chrome.tabs.create({ url });
   });
 
   // Lock button

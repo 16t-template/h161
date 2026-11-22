@@ -2,6 +2,9 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
+import { IS_EXTENSION, installExtensionApiProxy } from './utils/platform';
+
+installExtensionApiProxy();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
@@ -10,7 +13,8 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 );
 
 // Register Service Worker for PWA & Push Notifications
-if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+// (skipped inside the browser extension: it has its own background worker)
+if (typeof window !== 'undefined' && !IS_EXTENSION && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker
       .register('/sw.js')
