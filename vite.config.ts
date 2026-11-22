@@ -90,7 +90,15 @@ function browserExtensionPlugin(outDir: string, apiBase: string): Plugin {
       manifest.name = 'ERP H161 - Quản lý doanh nghiệp & PassVault';
       manifest.description =
         'Hệ thống ERP H161 chạy ngay trong trình duyệt, kèm PassVault quản lý mật khẩu & tự động điền.';
-      manifest.permissions = Array.from(new Set([...(manifest.permissions || []), 'notifications']));
+      manifest.permissions = Array.from(
+        new Set([...(manifest.permissions || []), 'notifications', 'contextMenus']),
+      );
+      // Same as the website: clicking the toolbar icon opens the full ERP app in a tab
+      // (handled in background.js); PassVault popup moves to the icon's right-click menu.
+      if (manifest.action) {
+        delete manifest.action.default_popup;
+        manifest.action.default_title = 'Mở ERP H161';
+      }
       manifest.host_permissions = Array.from(new Set([...(manifest.host_permissions || []), `${apiOrigin}/*`]));
       manifest.content_security_policy = {
         extension_pages: "script-src 'self'; object-src 'self'",

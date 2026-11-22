@@ -14,7 +14,8 @@ Dự án build được thành **2 dạng từ cùng một mã nguồn**:
 | Extension (Chrome/Edge/Cốc Cốc) | `npm run build:extension` | `dist-extension/` |
 | Cả hai | `npm run build:all` | `dist/` + `dist-extension/` |
 
-- Bản extension chứa toàn bộ ứng dụng ERP (`index.html`) cùng popup PassVault. Bấm nút **Mở ERP** trong popup để mở ERP ngay trong trình duyệt.
+- Bản extension chứa toàn bộ ứng dụng ERP, giống hệt bản web. **Bấm vào icon extension** để mở ERP trong một tab (nếu đã mở thì chuyển sang tab đó).
+- Popup PassVault nằm trong menu **chuột phải vào icon → PassVault (popup nhanh)**. Tự động điền / lưu mật khẩu trên các trang web vẫn hoạt động như cũ.
 - Trong extension, ERP gọi API của bản web đã deploy (mặc định `https://h161.lamq616.workers.dev`). Muốn đổi máy chủ thì đặt biến `VITE_API_BASE` (ví dụ trong `.env.extension`) rồi build lại.
 - Khi cài, chọn thư mục **`dist-extension`** ở bước *Load unpacked* (không chọn `chrome-extension`, thư mục đó chỉ chứa mã nguồn của popup).
 

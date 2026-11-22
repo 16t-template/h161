@@ -263,3 +263,50 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
   return true;
 });
+
+/* ==========================================================================
+   ERP APP LAUNCHER
+   In the full build (npm run build:extension) the manifest has no popup, so a
+   click on the toolbar icon opens the full ERP app in a tab, exactly like the
+   website. PassVault's quick popup stays reachable from the icon's right-click menu.
+   ========================================================================== */
+
+const ERP_APP_URL = chrome.runtime.getURL('index.html');
+
+async function openErpApp(path) {
+  const target = ERP_APP_URL + (path ? '#' + path : '');
+  const [existing] = await chrome.tabs.query({ url: ERP_APP_URL + '*' });
+  if (existing && existing.id != null) {
+    await chrome.tabs.update(existing.id, path ? { active: true, url: target } : { active: true });
+    if (existing.windowId != null) await chrome.windows.update(existing.windowId, { focused: true });
+  } else {
+    await chrome.tabs.create({ url: target });
+  }
+}
+
+chrome.action.onClicked.addListener(() => {
+  openErpApp();
+});
+
+chrome.runtime.onInstalled.addListener(() => {
+  if (!chrome.contextMenus) return;
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({ id: 'erp-open-app', title: 'Mở ERP H161', contexts: ['action'] });
+    chrome.contextMenus.create({ id: 'erp-open-passvault', title: 'PassVault (popup nhanh)', contexts: ['action'] });
+  });
+});
+
+if (chrome.contextMenus) {
+  chrome.contextMenus.onClicked.addListener((info) => {
+    if (info.menuItemId === 'erp-open-app') {
+      openErpApp();
+    } else if (info.menuItemId === 'erp-open-passvault') {
+      chrome.windows.create({
+        url: chrome.runtime.getURL('popup.html'),
+        type: 'popup',
+        width: 400,
+        height: 620,
+      });
+    }
+  });
+}
