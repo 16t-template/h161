@@ -5,40 +5,54 @@ const DEFAULT_SPREADSHEET_ID = '16eWBBZOcFzrpoU66r3Ma3DM5ngX7JqMPtXxasggyS-s';
 const TAB_NAME = 'CHI_TIEU';
 
 /**
- * Format tiền tệ tiếng Việt:
- * Trong Sheet 161, số tiền được lưu theo đơn vị nghìn (k): 50 = 50.000 đ, 7553 = 7.553.000 đ
+ * Format tiền tệ:
+ * Theo quy ước của người dùng, số tiền giản bớt 3 số 0 ở sau (50 là 50, không phải 50.000).
+ * Ví dụ: 50 -> "50", 800 -> "800", 2941 -> "2.941"
  */
-export function formatMoneyVND(amountInK) {
-  const fullAmount = Math.round(Number(amountInK || 0) * 1000);
-  return new Intl.NumberFormat('vi-VN').format(fullAmount) + ' đ';
+export function formatMoneyVND(amount) {
+  const num = Math.round(Number(amount || 0));
+  return new Intl.NumberFormat('vi-VN').format(num);
 }
 
 /**
- * Chuyển đổi chuỗi số tiền từ tin nhắn (ví dụ: 50k, 1.5tr, 200000, 35) sang đơn vị nghìn (k) trong Sheet
+ * Chuyển đổi chuỗi số tiền từ tin nhắn sang số tiền giản bớt 3 số 0 (50 là 50):
+ * - Nhập 50 -> 50
+ * - Nhập 50k -> 50
+ * - Nhập 1.5tr hoặc 1tr5 -> 1500
+ * - Nếu lỡ gõ 50000 (đầy đủ 3 số 0) -> tự động giản bớt 3 số 0 thành 50
  */
 export function parseAmount(str) {
   if (!str) return null;
   const clean = String(str).trim().toLowerCase().replace(/,/g, '.');
 
-  // Khớp triệu: 1.5tr, 2 triệu, 10m
+  // Khớp triệu: 1.5tr, 2 triệu, 10m -> 1500, 2000
   const trieuMatch = clean.match(/^([\d.]+)\s*(tr|trieu|triệu|m)$/);
   if (trieuMatch) {
     const val = parseFloat(trieuMatch[1]);
-    if (!isNaN(val)) return val * 1000; // 1.5tr = 1500k
+    if (!isNaN(val)) return Math.round(val * 1000); // 1.5tr = 1500
   }
 
-  // Khớp nghìn: 50k, 50nghìn, 50ngan, 50k
+  // Khớp dạng 1tr5, 2tr8 -> 1500, 2800
+  const trLeMatch = clean.match(/^(\d+)\s*tr\s*(\d+)$/);
+  if (trLeMatch) {
+    const tr = parseInt(trLeMatch[1]);
+    const le = parseInt(trLeMatch[2]);
+    const leNormalized = le < 10 ? le * 100 : (le < 100 ? le * 10 : le);
+    return tr * 1000 + leNormalized;
+  }
+
+  // Khớp nghìn: 50k, 50nghìn, 50ngan -> 50
   const nghinMatch = clean.match(/^([\d.]+)\s*(k|nghin|nghìn|ngan|ngàn)$/);
   if (nghinMatch) {
     const val = parseFloat(nghinMatch[1]);
     if (!isNaN(val)) return val; // 50k = 50
   }
 
-  // Khớp số thuần: 50000 hoặc 50
+  // Khớp số thuần: 50 (là 50), nếu người dùng lỡ tay gõ 50000 thì tự động giản bớt 3 số 0 thành 50
   const rawNum = parseFloat(clean.replace(/\./g, ''));
   if (!isNaN(rawNum)) {
     if (rawNum >= 10000) {
-      return rawNum / 1000; // 50000 -> 50
+      return Math.round(rawNum / 1000); // 50000 -> 50
     }
     return rawNum; // 50 -> 50
   }
@@ -506,16 +520,17 @@ export async function processTelegramMessage(message, token = DEFAULT_BOT_TOKEN)
   if (textLower === '/start' || textLower === '/help' || textLower === 'help' || textLower === 'hdsd') {
     const helpMsg = `
 🤖 <b>TRỢ LÝ QUẢN LÝ THU CHI TELEGRAM</b>
+<i>(Quy ước số tiền: Giản bớt 3 số 0. Điền 50 là 50, 800 là 800)</i>
 
 💡 <b>CÁCH THÊM THU CHI NHANH:</b>
-• <code>chi 50k ăn trưa</code> (hoặc <code>cafe 35k</code>, <code>đổ xăng 60k</code>)
-• <code>chi 250k tiền điện vcb</code> (chỉ định tài khoản)
-• <code>thu 15tr tiền lương</code>
-• <code>chuyen 500k vcb sang momo</code>
+• <code>chi 50 ăn trưa</code> (hoặc <code>cafe 35</code>, <code>đổ xăng 60</code>)
+• <code>chi 250 tiền điện vcb</code> (chỉ định tài khoản)
+• <code>thu 7553 tiền lương</code>
+• <code>chuyen 500 tp sang momo</code>
 
 ✏️ <b>CÁCH SỬA & XÓA GIAO DỊCH:</b>
 • <code>/ds</code> hoặc <code>/xem</code>: Xem 5 giao dịch mới nhất kèm nút bấm Sửa/Xóa.
-• <code>/sua 1 tien 60k</code>: Sửa số tiền của giao dịch gần nhất (#1).
+• <code>/sua 1 tien 60</code>: Sửa số tiền của giao dịch gần nhất (#1) thành 60.
 • <code>/sua 1 nd ăn trưa bún bò</code>: Sửa nội dung của giao dịch #1.
 • <code>/xoa 1</code>: Xóa giao dịch gần nhất (#1).
 
@@ -656,7 +671,7 @@ ${detailLines.join('\n') || 'Chưa có tài khoản nào'}
     if (editField === 'tien' || editField === 'tiền' || editField === 'amount') {
       const parsed = parseAmount(editValue);
       if (!parsed) {
-        await sendTelegramMessage(chatId, '❌ Số tiền không hợp lệ. Vui lòng nhập ví dụ: <code>60k</code>, <code>100k</code>, <code>1.5tr</code>', { token });
+        await sendTelegramMessage(chatId, '❌ Số tiền không hợp lệ. Vui lòng nhập ví dụ: <code>60</code>, <code>100</code>, <code>1500</code>', { token });
         return;
       }
       updates.amount = parsed;
@@ -952,7 +967,7 @@ ${detailLines.join('\n') || 'Chưa có tài khoản nào'}
   if (data.startsWith('cb:edit_prompt:')) {
     const [, , targetId, stt] = data.split(':');
     await answerCallbackQuery(queryId, `Sửa số tiền cho #${stt}`, false, token);
-    const prompt = `✏️ <b>Để sửa số tiền cho giao dịch #${stt}:</b>\n\nHãy nhắn tin theo cú pháp:\n<code>/sua ${stt} tien &lt;số tiền mới&gt;</code>\n\n<i>Ví dụ:</i> <code>/sua ${stt} tien 80k</code>`;
+    const prompt = `✏️ <b>Để sửa số tiền cho giao dịch #${stt}:</b>\n\nHãy nhắn tin theo cú pháp:\n<code>/sua ${stt} tien &lt;số tiền mới&gt;</code>\n\n<i>Ví dụ:</i> <code>/sua ${stt} tien 80</code>`;
     await sendTelegramMessage(chatId, prompt, { token });
     return;
   }
