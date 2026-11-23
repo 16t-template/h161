@@ -39,6 +39,17 @@ export default {
       }
     }
 
-    return sheetsHandler({ method: request.method, url: url.pathname + url.search, body }, res);
+    const headersObj = {};
+    for (const [k, v] of request.headers.entries()) {
+      headersObj[k.toLowerCase()] = v;
+    }
+
+    return sheetsHandler({
+      method: request.method,
+      url: url.pathname + url.search,
+      headers: headersObj,
+      body,
+      env,
+    }, res);
   },
 };

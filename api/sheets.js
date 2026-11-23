@@ -95,6 +95,32 @@ export default async function handler(req, res) {
       });
     }
 
+    // --- TELEGRAM BOT WEBHOOK ---
+    if ((action === 'telegram' || action === 'telegram-webhook') && req.method === 'POST') {
+      const { handleTelegramWebhook } = await import('../server/telegramBotService.mjs');
+      const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+      const token = process.env.TELEGRAM_BOT_TOKEN || '';
+      await handleTelegramWebhook(body, token);
+      return res.status(200).json({ ok: true });
+    }
+
+    if ((action === 'telegram' || action === 'telegram-webhook') && req.method === 'GET') {
+      return res.status(200).json({
+        ok: true,
+        bot: '@testbot_hxv001_bot',
+        status: 'Telegram Thu Chi Webhook is active and running',
+      });
+    }
+
+    if (action === 'telegram/set-webhook' || action === 'set-telegram-webhook') {
+      const host = req.headers?.['host'] || req.headers?.host || 'h161.lamq616.workers.dev';
+      const webhookUrl = `https://${host}/api/telegram`;
+      const token = process.env.TELEGRAM_BOT_TOKEN || '';
+      const tgRes = await fetch(`https://api.telegram.org/bot${token}/setWebhook?url=${encodeURIComponent(webhookUrl)}`);
+      const tgData = await tgRes.json();
+      return res.status(200).json({ success: true, webhookUrl, telegram: tgData });
+    }
+
     // --- PROPOSALS ---
     if (action === 'proposals' && req.method === 'GET') {
       const proposals = await fetchProposalsFromSheet();
