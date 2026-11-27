@@ -8,14 +8,24 @@ import {
   Calendar,
   Pin,
   AlertTriangle,
+  CheckSquare,
+  Wallet,
+  GraduationCap,
+  CalendarDays,
+  RotateCcw,
 } from 'lucide-react';
 import {
   Trigger,
   TriggerAction,
   TriggerStatus,
   TriggerPriority,
-  TriggerRepeat,
 } from '../../types/trigger';
+import {
+  TriggerRepeatType,
+  parseTriggerRepeat,
+  formatTriggerRepeat,
+  describeTriggerRepeat,
+} from '../../utils/triggerRepeat';
 import { generateId } from '../../utils/idGenerator';
 import {
   toLocalDateStr,
@@ -42,16 +52,44 @@ const ACTION_OPTIONS: Array<{
   {
     id: 'notify',
     label: 'Thông báo cho tôi',
-    desc: 'Bắn thông báo trình duyệt và hiển thị popup trên màn hình',
+    desc: 'Bắn thông báo trình duyệt & popup nhắc nhở',
     icon: Bell,
     color: 'text-blue-500 bg-blue-500/10 border-blue-500/30',
   },
   {
     id: 'add_note',
-    label: 'Thêm 1 dòng vào Ghi chú',
-    desc: 'Tự động tạo 1 ghi chú mới trên hệ thống và đồng bộ Google Sheet',
+    label: 'Ghi chú',
+    desc: 'Tự động tạo bài ghi chú mới & đồng bộ Sheet',
     icon: FileText,
     color: 'text-emerald-500 bg-emerald-500/10 border-emerald-500/30',
+  },
+  {
+    id: 'add_task',
+    label: 'Công việc',
+    desc: 'Tự động tạo công việc mới lặp lại trong module Công việc',
+    icon: CheckSquare,
+    color: 'text-indigo-500 bg-indigo-500/10 border-indigo-500/30',
+  },
+  {
+    id: 'add_cash',
+    label: 'Tài chính (Thu/Chi)',
+    desc: 'Tự động tạo phiếu thu/chi định kỳ chờ duyệt',
+    icon: Wallet,
+    color: 'text-amber-500 bg-amber-500/10 border-amber-500/30',
+  },
+  {
+    id: 'add_learning',
+    label: 'Học hỏi',
+    desc: 'Tự động thêm mục ôn tập / ghi nhận vào Học hỏi',
+    icon: GraduationCap,
+    color: 'text-purple-500 bg-purple-500/10 border-purple-500/30',
+  },
+  {
+    id: 'add_event',
+    label: 'Lịch biểu',
+    desc: 'Tự động tạo sự kiện định kỳ trên Lịch biểu',
+    icon: CalendarDays,
+    color: 'text-cyan-500 bg-cyan-500/10 border-cyan-500/30',
   },
 ];
 
@@ -62,11 +100,22 @@ const PRIORITY_OPTIONS: Array<{ id: TriggerPriority; label: string; color: strin
   { id: 'urgent', label: 'Khẩn cấp', color: 'bg-rose-500/10 text-rose-600 border-rose-500/20' },
 ];
 
-const REPEAT_OPTIONS: Array<{ id: TriggerRepeat; label: string }> = [
+const REPEAT_OPTIONS: Array<{ id: TriggerRepeatType; label: string }> = [
   { id: 'none', label: 'Không lặp lại' },
-  { id: 'daily', label: 'Hàng ngày' },
-  { id: 'weekly', label: 'Hàng tuần' },
-  { id: 'monthly', label: 'Hàng tháng' },
+  { id: 'daily', label: 'Lặp theo ngày (sau N ngày)' },
+  { id: 'weekly', label: 'Lặp theo tuần (chọn thứ)' },
+  { id: 'monthly', label: 'Lặp theo tháng (chọn ngày)' },
+  { id: 'yearly', label: 'Lặp theo năm (đúng ngày này năm sau)' },
+];
+
+const WEEKDAY_BUTTONS: Array<{ day: number; label: string }> = [
+  { day: 1, label: 'T2' },
+  { day: 2, label: 'T3' },
+  { day: 3, label: 'T4' },
+  { day: 4, label: 'T5' },
+  { day: 5, label: 'T6' },
+  { day: 6, label: 'T7' },
+  { day: 0, label: 'CN' },
 ];
 
 export const TriggerFormDrawer: React.FC<TriggerFormDrawerProps> = ({
@@ -88,7 +137,10 @@ export const TriggerFormDrawer: React.FC<TriggerFormDrawerProps> = ({
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   });
   const [priority, setPriority] = useState<TriggerPriority>('medium');
-  const [repeat, setRepeat] = useState<TriggerRepeat>('none');
+  const [repeatType, setRepeatType] = useState<TriggerRepeatType>('none');
+  const [repeatInterval, setRepeatInterval] = useState<number>(1);
+  const [repeatWeekdays, setRepeatWeekdays] = useState<number[]>([1]);
+  const [repeatMonthDay, setRepeatMonthDay] = useState<number>(() => new Date().getDate());
   const [isPinned, setIsPinned] = useState(false);
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState('');
@@ -112,7 +164,11 @@ export const TriggerFormDrawer: React.FC<TriggerFormDrawerProps> = ({
       }
 
       setPriority(initialTrigger.priority || 'medium');
-      setRepeat(initialTrigger.repeat || 'none');
+      const parsedRep = parseTriggerRepeat(initialTrigger.repeat, initialTrigger.runAt);
+      setRepeatType(parsedRep.type);
+      setRepeatInterval(parsedRep.interval);
+      setRepeatWeekdays(parsedRep.weekdays);
+      setRepeatMonthDay(parsedRep.monthDay);
       setIsPinned(!!initialTrigger.isPinned);
       setTags(initialTrigger.tags || []);
       setNote(initialTrigger.note || '');
@@ -128,7 +184,10 @@ export const TriggerFormDrawer: React.FC<TriggerFormDrawerProps> = ({
         `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
       );
       setPriority('medium');
-      setRepeat('none');
+      setRepeatType('none');
+      setRepeatInterval(1);
+      setRepeatWeekdays([d.getDay()]);
+      setRepeatMonthDay(d.getDate());
       setIsPinned(false);
       setTags([]);
       setTagInput('');
@@ -168,6 +227,13 @@ export const TriggerFormDrawer: React.FC<TriggerFormDrawerProps> = ({
     const id = initialTrigger?.id || generateId('trig', code);
     const nowIso = new Date().toISOString();
 
+    const repeatValue = formatTriggerRepeat({
+      type: repeatType,
+      interval: repeatInterval,
+      weekdays: repeatWeekdays,
+      monthDay: repeatMonthDay,
+    });
+
     const payload: Trigger = {
       id,
       code,
@@ -179,7 +245,7 @@ export const TriggerFormDrawer: React.FC<TriggerFormDrawerProps> = ({
       runTime,
       status,
       priority,
-      repeat,
+      repeat: repeatValue,
       tags,
       isPinned,
       note: note.trim() || undefined,
@@ -352,8 +418,8 @@ export const TriggerFormDrawer: React.FC<TriggerFormDrawerProps> = ({
                   Tần suất lặp lại
                 </label>
                 <select
-                  value={repeat}
-                  onChange={(e) => setRepeat(e.target.value as TriggerRepeat)}
+                  value={repeatType}
+                  onChange={(e) => setRepeatType(e.target.value as TriggerRepeatType)}
                   className="w-full h-9 px-3 rounded-lg border border-border bg-background text-foreground text-xs focus:ring-1 focus:ring-primary outline-hidden"
                 >
                   {REPEAT_OPTIONS.map((r) => (
@@ -364,6 +430,98 @@ export const TriggerFormDrawer: React.FC<TriggerFormDrawerProps> = ({
                 </select>
               </div>
             </div>
+
+            {/* 5b. Chi tiết quy tắc lặp lại */}
+            {repeatType !== 'none' && (
+              <div className="p-3.5 rounded-xl border border-primary/25 bg-primary/5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-primary flex items-center gap-1.5">
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Cấu hình lặp lại:
+                  </span>
+                  <span className="text-[11px] font-semibold text-foreground bg-card px-2 py-0.5 rounded-md border border-border">
+                    {describeTriggerRepeat(
+                      formatTriggerRepeat({
+                        type: repeatType,
+                        interval: repeatInterval,
+                        weekdays: repeatWeekdays,
+                        monthDay: repeatMonthDay,
+                      })
+                    )}
+                  </span>
+                </div>
+
+                {repeatType === 'daily' && (
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-muted-foreground">Lặp lại sau mỗi</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={365}
+                      value={repeatInterval}
+                      onChange={(e) => setRepeatInterval(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                      className="w-20 h-8 px-2.5 rounded-lg border border-border bg-background text-foreground text-xs font-semibold text-center"
+                    />
+                    <span className="text-xs text-muted-foreground">ngày (VD: điền 10 → 10 ngày lặp 1 lần)</span>
+                  </div>
+                )}
+
+                {repeatType === 'weekly' && (
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] text-muted-foreground block">Chọn các ngày trong tuần sẽ lặp lại:</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {WEEKDAY_BUTTONS.map((wb) => {
+                        const active = repeatWeekdays.includes(wb.day);
+                        return (
+                          <button
+                            key={wb.day}
+                            type="button"
+                            onClick={() => {
+                              setRepeatWeekdays((prev) => {
+                                if (prev.includes(wb.day)) {
+                                  return prev.length > 1 ? prev.filter((d) => d !== wb.day) : prev;
+                                }
+                                return [...prev, wb.day];
+                              });
+                            }}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                              active
+                                ? 'bg-primary text-primary-foreground border-primary shadow-xs'
+                                : 'bg-background text-muted-foreground border-border hover:bg-muted'
+                            }`}
+                          >
+                            {wb.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {repeatType === 'monthly' && (
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-muted-foreground">Lặp lại vào ngày</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={31}
+                      value={repeatMonthDay}
+                      onChange={(e) =>
+                        setRepeatMonthDay(Math.min(31, Math.max(1, parseInt(e.target.value, 10) || 1)))
+                      }
+                      className="w-20 h-8 px-2.5 rounded-lg border border-border bg-background text-foreground text-xs font-semibold text-center"
+                    />
+                    <span className="text-xs text-muted-foreground">hàng tháng (VD: 20 → ngày 20 mỗi tháng)</span>
+                  </div>
+                )}
+
+                {repeatType === 'yearly' && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Hệ thống sẽ tự động lặp lại vào đúng ngày này của năm sau.
+                  </p>
+                )}
+              </div>
+            )}
 
             {/* 6. Thẻ (Tags) */}
             <div>

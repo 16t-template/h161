@@ -14,6 +14,7 @@ import {
 import { DetailDrawerShell } from '../common/DetailDrawerShell';
 import { Trigger } from '../../types/trigger';
 import { formatDate } from '../../utils/dateUtils';
+import { describeTriggerRepeat } from '../../utils/triggerRepeat';
 
 interface TriggerDetailDrawerProps {
   trigger: Trigger | null;
@@ -219,11 +220,7 @@ Kết quả: ${trigger.result || 'Chưa chạy'}`;
                   <span>
                     Tần suất lặp lại:{' '}
                     <strong className="text-foreground">
-                      {trigger.repeat === 'daily'
-                        ? 'Hàng ngày'
-                        : trigger.repeat === 'weekly'
-                        ? 'Hàng tuần'
-                        : 'Hàng tháng'}
+                      {describeTriggerRepeat(trigger.repeat)}
                     </strong>
                   </span>
                 </div>

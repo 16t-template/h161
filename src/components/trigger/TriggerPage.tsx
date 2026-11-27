@@ -7,6 +7,7 @@ import {
   Play,
   CheckCircle2,
   Clock,
+  Calendar,
   AlertCircle,
   XCircle,
   Bell,
@@ -30,8 +31,8 @@ import {
   TriggerAction,
   TriggerStatus,
   TriggerPriority,
-  TriggerRepeat,
 } from '../../types/trigger';
+import { describeTriggerRepeat } from '../../utils/triggerRepeat';
 import {
   triggerService,
   TRIGGERS_CHANGED_EVENT,
@@ -92,6 +93,34 @@ const ACTION_MAP: Record<TriggerAction, { label: string; icon: typeof Bell; bg: 
     bg: 'bg-emerald-500/10 dark:bg-emerald-950/40',
     text: 'text-emerald-600 dark:text-emerald-400',
     border: 'border-emerald-500/20',
+  },
+  add_task: {
+    label: 'Công việc',
+    icon: CheckCircle2,
+    bg: 'bg-indigo-500/10 dark:bg-indigo-950/40',
+    text: 'text-indigo-600 dark:text-indigo-400',
+    border: 'border-indigo-500/20',
+  },
+  add_cash: {
+    label: 'Tài chính',
+    icon: Sparkles,
+    bg: 'bg-amber-500/10 dark:bg-amber-950/40',
+    text: 'text-amber-600 dark:text-amber-400',
+    border: 'border-amber-500/20',
+  },
+  add_learning: {
+    label: 'Học hỏi',
+    icon: Sparkles,
+    bg: 'bg-purple-500/10 dark:bg-purple-950/40',
+    text: 'text-purple-600 dark:text-purple-400',
+    border: 'border-purple-500/20',
+  },
+  add_event: {
+    label: 'Lịch biểu',
+    icon: Calendar,
+    bg: 'bg-cyan-500/10 dark:bg-cyan-950/40',
+    text: 'text-cyan-600 dark:text-cyan-400',
+    border: 'border-cyan-500/20',
   },
   webhook: {
     label: 'Webhook',
@@ -156,12 +185,7 @@ const PRIORITY_MAP: Record<TriggerPriority, { label: string; bg: string; text: s
 };
 
 // Map lặp lại
-const REPEAT_MAP: Record<TriggerRepeat, string> = {
-  none: 'Không lặp',
-  daily: 'Hàng ngày',
-  weekly: 'Hàng tuần',
-  monthly: 'Hàng tháng',
-};
+const getRepeatLabel = (repeat?: string) => describeTriggerRepeat(repeat);
 
 // Helper tính khoảng thời gian còn lại
 const getRelativeCountdown = (runAt: string): { text: string; isPast: boolean; isSoon: boolean } => {
@@ -546,7 +570,7 @@ export const TriggerPage: React.FC<TriggerPageProps> = ({ onBack }) => {
       `"${STATUS_MAP[t.status]?.label || t.status}"`,
       `"${PRIORITY_MAP[t.priority || 'medium']?.label || t.priority}"`,
       `"${formatTriggerRunAt(t.runAt)}"`,
-      `"${REPEAT_MAP[t.repeat || 'none'] || t.repeat}"`,
+      `"${getRepeatLabel(t.repeat)}"`,
       `"${(t.tags || []).join(', ')}"`,
       `"${(t.content || '').replace(/"/g, '""')}"`,
       t.isPinned ? 'Có' : 'Không',
@@ -666,6 +690,10 @@ export const TriggerPage: React.FC<TriggerPageProps> = ({ onBack }) => {
                     <option value="all">Tất cả hành động</option>
                     <option value="notify">Thông báo</option>
                     <option value="add_note">Thêm Ghi chú</option>
+                    <option value="add_task">Công việc</option>
+                    <option value="add_cash">Tài chính</option>
+                    <option value="add_learning">Học hỏi</option>
+                    <option value="add_event">Lịch biểu</option>
                   </select>
 
                   {/* Filter: Status */}
@@ -1165,7 +1193,7 @@ export const TriggerPage: React.FC<TriggerPageProps> = ({ onBack }) => {
                                       {t.repeat && t.repeat !== 'none' ? (
                                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-muted text-foreground border border-border">
                                           <RotateCcw className="w-2.5 h-2.5" />
-                                          <span>{REPEAT_MAP[t.repeat] || t.repeat}</span>
+                                          <span>{getRepeatLabel(t.repeat)}</span>
                                         </span>
                                       ) : (
                                         <span className="text-muted-foreground/40">—</span>
@@ -1352,7 +1380,7 @@ export const TriggerPage: React.FC<TriggerPageProps> = ({ onBack }) => {
                             {t.repeat && t.repeat !== 'none' && (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-muted text-muted-foreground border border-border">
                                 <RotateCcw className="w-2.5 h-2.5" />
-                                <span>{REPEAT_MAP[t.repeat] || t.repeat}</span>
+                                <span>{getRepeatLabel(t.repeat)}</span>
                               </span>
                             )}
                           </div>

@@ -1,8 +1,17 @@
 import { Note } from '../types/note';
+import { Task } from '../types/task';
+import { CashTransaction } from '../types/cashTransaction';
+import { LearningEntry } from '../types/learning';
+import { CalendarEvent } from '../types/calendar';
 import { Trigger } from '../types/trigger';
 import { generateId } from '../utils/idGenerator';
 import { toLocalDateStr, toLocalTimeStr, formatDate } from '../utils/dateUtils';
+import { calculateNextRunAt } from '../utils/triggerRepeat';
 import { noteService } from './noteService';
+import { taskService } from './taskService';
+import { cashTransactionService } from './cashTransactionService';
+import { learningService } from './learningService';
+import { calendarService } from './calendarService';
 import { notificationService } from './notificationService';
 
 const STORAGE_KEY = 'erp_triggers';
@@ -63,28 +72,147 @@ const notifyFromTrigger = async (trigger: Trigger): Promise<string> => {
   return sent ? 'Đã gửi thông báo tới thiết bị' : 'Chỉ hiện trong web vì thiết bị không nhận thông báo';
 };
 
-// Tính thời điểm lần chạy kế tiếp nếu có cấu hình lặp lại
-const calculateNextRunAt = (currentRunAt: string, repeat?: string): string | null => {
-  if (!repeat || repeat === 'none') return null;
-  const d = new Date(currentRunAt);
-  if (isNaN(d.getTime())) return null;
+const nextCodeByPrefix = (items: Array<{ code?: string }>, prefix: string, pad = 3): string => {
+  const re = new RegExp(`${prefix}-(\\d+)`, 'i');
+  const maxNum = items.reduce((max, item) => {
+    const m = (item.code || '').match(re);
+    return m ? Math.max(max, parseInt(m[1], 10)) : max;
+  }, 0);
+  return `${prefix}-${String(maxNum + 1).padStart(pad, '0')}`;
+};
 
-  if (repeat === 'daily') {
-    d.setDate(d.getDate() + 1);
-  } else if (repeat === 'weekly') {
-    d.setDate(d.getDate() + 7);
-  } else if (repeat === 'monthly') {
-    d.setMonth(d.getMonth() + 1);
-  } else {
-    return null;
+const addTaskFromTrigger = async (trigger: Trigger): Promise<string> => {
+  const existing = taskService.getInitialTasks();
+  const [dueDate] = (trigger.runAt || toLocalDateStr()).split('T');
+  const now = new Date().toISOString();
+  const code = nextCodeByPrefix(existing, 'TASK');
+  const task: Task = {
+    id: generateId('task'),
+    code,
+    title: trigger.title,
+    description: trigger.content || trigger.title,
+    status: 'todo',
+    priority: trigger.priority || 'medium',
+    dueDate: dueDate || toLocalDateStr(),
+    startDate: dueDate || toLocalDateStr(),
+    assigneeName: trigger.createdBy || 'Admin',
+    assignerName: 'Trigger tự động',
+    department: 'Chung',
+    tags: ['Trigger', ...(trigger.tags || [])],
+    progress: 0,
+    subtasks: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+  taskService.saveToCache([task, ...existing]);
+  const synced = await taskService.appendToSheet(task);
+  return synced
+    ? `Đã tạo công việc ${task.code} trên Sheet`
+    : `Đã tạo công việc ${task.code} trên máy`;
+};
+
+const addCashFromTrigger = async (trigger: Trigger): Promise<string> => {
+  const existing = cashTransactionService.getInitialTransactions();
+  const [datePart, timePart] = (trigger.runAt || `${toLocalDateStr()}T09:00`).split('T');
+  const now = new Date().toISOString();
+  const code = nextCodeByPrefix(existing, 'TC');
+  const lowerTitle = (trigger.title + ' ' + (trigger.content || '')).toLowerCase();
+  const isIncome = lowerTitle.includes('[thu]') || lowerTitle.startsWith('thu ');
+  const tx: CashTransaction = {
+    id: generateId('tx'),
+    code,
+    type: isIncome ? 'income' : 'expense',
+    title: trigger.title,
+    amount: 0,
+    transactionDate: formatDate(datePart || toLocalDateStr()),
+    transactionTime: timePart || '09:00',
+    account: 'Quỹ tiền mặt',
+    paymentMethod: 'cash',
+    counterpartyType: 'other',
+    counterpartyName: trigger.createdBy || 'Nội bộ',
+    category: isIncome ? 'Thu khác' : 'Chi phí định kỳ',
+    reason: trigger.content || trigger.title,
+    note: trigger.note || `Tạo tự động từ Trigger ${trigger.code}`,
+    status: 'pending',
+    createdBy: trigger.createdBy || 'Trigger tự động',
+    createdAt: now,
+    updatedAt: now,
+  };
+  cashTransactionService.saveToLocalCache([tx, ...existing]);
+  const synced = await cashTransactionService.appendToSheet(tx);
+  return synced
+    ? `Đã tạo phiếu ${tx.code} trong Tài chính`
+    : `Đã tạo phiếu ${tx.code} trên máy`;
+};
+
+const addLearningFromTrigger = async (trigger: Trigger): Promise<string> => {
+  const existing = learningService.getInitialEntries();
+  const [datePart] = (trigger.runAt || toLocalDateStr()).split('T');
+  const now = new Date().toISOString();
+  const code = nextCodeByPrefix(existing, 'HOC');
+  const entry: LearningEntry = {
+    id: generateId('learn'),
+    code,
+    title: trigger.title,
+    summary: trigger.note || '',
+    content: trigger.content || trigger.title,
+    category: 'Kiến thức chung',
+    sourceType: 'Khác',
+    links: [],
+    images: [],
+    masteryLevel: 'learning',
+    difficulty: 'beginner',
+    rating: 3,
+    isPinned: false,
+    tags: ['Trigger', ...(trigger.tags || [])],
+    entryDate: formatDate(datePart || toLocalDateStr()),
+    author: trigger.createdBy || 'Trigger tự động',
+    createdAt: now,
+    updatedAt: now,
+  };
+  learningService.saveToLocalCache([entry, ...existing]);
+  const synced = await learningService.appendToSheet(entry);
+  return synced
+    ? `Đã tạo bài học ${entry.code} trên Sheet`
+    : `Đã tạo bài học ${entry.code} trên máy`;
+};
+
+const addEventFromTrigger = async (trigger: Trigger): Promise<string> => {
+  const [datePart, timePart] = (trigger.runAt || `${toLocalDateStr()}T09:00`).split('T');
+  const event: CalendarEvent = {
+    id: generateId('cal'),
+    title: trigger.title,
+    description: trigger.content || trigger.title,
+    startDate: datePart || toLocalDateStr(),
+    endDate: datePart || toLocalDateStr(),
+    time: timePart || '09:00',
+    categoryName: 'Sự kiện định kỳ',
+    badgeColor: 'text-blue-600',
+    badgeBg: 'bg-blue-500/10',
+    badgeBorder: 'border-blue-500/20',
+    source: 'custom',
+    assigneeName: trigger.createdBy || 'Admin',
+  };
+  calendarService.addCustomEvent(event);
+  return `Đã thêm sự kiện "${event.title}" vào Lịch biểu`;
+};
+
+const executeTriggerAction = async (trigger: Trigger): Promise<string> => {
+  switch (trigger.action) {
+    case 'add_note':
+      return addNoteFromTrigger(trigger);
+    case 'add_task':
+      return addTaskFromTrigger(trigger);
+    case 'add_cash':
+      return addCashFromTrigger(trigger);
+    case 'add_learning':
+      return addLearningFromTrigger(trigger);
+    case 'add_event':
+      return addEventFromTrigger(trigger);
+    case 'notify':
+    default:
+      return notifyFromTrigger(trigger);
   }
-
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  const hh = String(d.getHours()).padStart(2, '0');
-  const min = String(d.getMinutes()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
 };
 
 // Trên nhiều tab, chỉ một tab được chạy tại một thời điểm để trigger không chạy trùng
@@ -227,7 +355,7 @@ export const triggerService = {
 
     let result = '';
     try {
-      result = trigger.action === 'notify' ? await notifyFromTrigger(trigger) : await addNoteFromTrigger(trigger);
+      result = await executeTriggerAction(trigger);
     } catch (err: any) {
       console.error('Run trigger now error:', err);
       result = `Lỗi: ${err?.message || 'Không thể thực thi'}`;
@@ -257,7 +385,7 @@ export const triggerService = {
       for (const trigger of due) {
         let result: string;
         try {
-          result = trigger.action === 'notify' ? await notifyFromTrigger(trigger) : await addNoteFromTrigger(trigger);
+          result = await executeTriggerAction(trigger);
         } catch (err) {
           console.error('Trigger failed:', err);
           result = 'Lỗi khi chạy trigger';

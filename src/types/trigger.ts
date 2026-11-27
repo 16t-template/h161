@@ -1,10 +1,17 @@
-export type TriggerAction = 'notify' | 'add_note' | 'webhook';
+export type TriggerAction =
+  | 'notify'
+  | 'add_note'
+  | 'add_task'
+  | 'add_cash'
+  | 'add_learning'
+  | 'add_event'
+  | 'webhook';
 
 export type TriggerStatus = 'pending' | 'done' | 'cancelled';
 
 export type TriggerPriority = 'low' | 'medium' | 'high' | 'urgent';
 
-export type TriggerRepeat = 'none' | 'daily' | 'weekly' | 'monthly';
+export type TriggerRepeat = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly' | string;
 
 export interface Trigger {
   id: string;
