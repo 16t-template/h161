@@ -41,11 +41,3 @@ export interface PasswordVaultSettings {
   autoLockMinutes: number; // Tự động khóa sau X phút (0 = không tự khóa)
   lastUnlockedTime?: number;
 }
-
-export interface ExtensionSyncPayload {
-  version: string;
-  exportedAt: string;
-  vaultName: string;
-  itemCount: number;
-  items: PasswordItem[];
-}

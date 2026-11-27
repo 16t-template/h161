@@ -1,22 +1,13 @@
 import React, { useState } from 'react';
 import {
-  X,
-  ChevronLeft,
-  ChevronRight,
-  SquarePen,
-  Trash2,
   FolderKanban,
-  Building2,
-  User,
-  PanelRightClose,
-  PanelRight,
-  PanelRightOpen,
-  Maximize2,
-  Minimize2,
-  CheckSquare,
   Copy,
   Check,
+  Building2,
+  User,
+  CheckSquare,
 } from 'lucide-react';
+import { DetailDrawerShell } from '../../common/DetailDrawerShell';
 import { Project, Task, ProjectStatus } from '../../../types/task';
 import { formatDate } from '../../../utils/dateUtils';
 
@@ -33,8 +24,6 @@ interface ProjectDetailDrawerProps {
   onSelectTask?: (task: Task) => void;
 }
 
-type DrawerWidthMode = 'narrow' | 'normal' | 'wide' | 'fullscreen';
-
 export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
   project,
   allTasks = [],
@@ -47,8 +36,6 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
   onDelete,
   onSelectTask,
 }) => {
-  const [widthMode, setWidthMode] = useState<DrawerWidthMode>('normal');
-  const [prevWidthMode, setPrevWidthMode] = useState<DrawerWidthMode>('normal');
   const [copiedAll, setCopiedAll] = useState(false);
 
   const formatMoney = (n: number) => (n ? n.toLocaleString('vi-VN') : '0');
@@ -58,30 +45,6 @@ export const ProjectDetailDrawer: React.FC<ProjectDetailDrawerProps> = ({
   );
 
   const completedTasks = linkedTasks.filter((t) => t.status === 'completed').length;
-
-  const toggleFullscreen = () => {
-    if (widthMode === 'fullscreen') {
-      setWidthMode(prevWidthMode);
-    } else {
-      setPrevWidthMode(widthMode);
-      setWidthMode('fullscreen');
-    }
-  };
-
-  const getDrawerWidthStyle = () => {
-    switch (widthMode) {
-      case 'narrow':
-        return 'min(540px, 100vw)';
-      case 'normal':
-        return 'min(768px, 100vw)';
-      case 'wide':
-        return 'min(1080px, 100vw)';
-      case 'fullscreen':
-        return '100vw';
-      default:
-        return 'min(1080px, 100vw)';
-    }
-  };
 
   const getStatusBadge = (status: ProjectStatus) => {
     switch (status) {
@@ -126,118 +89,23 @@ Tiến độ: ${project.progress}%`;
   };
 
   return (
-    <>
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm animate-in fade-in-0 duration-200"
-        onClick={onClose}
-      />
-
-      {/* Main Drawer Container */}
-      <div
-        className="fixed inset-y-0 right-0 z-50 flex flex-col bg-card border-l border-border shadow-2xl transition-[width] duration-300 ease-in-out"
-        style={{
-          width: getDrawerWidthStyle(),
-          maxWidth: '100vw',
-        }}
-      >
-          {/* Header */}
-          <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-muted/40 shrink-0">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-purple-500/10 text-purple-600 border border-purple-500/20 shrink-0">
-                {project.code}
-              </span>
-              <h2 className="text-sm font-semibold truncate text-foreground">
-                {project.name}
-              </h2>
-            </div>
-
-            <div className="flex items-center gap-1 shrink-0">
-              {/* Width Controls */}
-              <div className="hidden md:flex items-center border border-border rounded-lg bg-background p-0.5 mr-1">
-                <button
-                  type="button"
-                  title="Gọn"
-                  onClick={() => setWidthMode('narrow')}
-                  className={`p-1 rounded text-xs transition-colors ${
-                    widthMode === 'narrow' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  <PanelRightClose className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  title="Vừa"
-                  onClick={() => setWidthMode('normal')}
-                  className={`p-1 rounded text-xs transition-colors ${
-                    widthMode === 'normal' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  <PanelRight className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  title="Rộng"
-                  onClick={() => setWidthMode('wide')}
-                  className={`p-1 rounded text-xs transition-colors ${
-                    widthMode === 'wide' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  <PanelRightOpen className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  title={widthMode === 'fullscreen' ? 'Thu nhỏ' : 'Toàn màn hình'}
-                  onClick={toggleFullscreen}
-                  className={`p-1 rounded text-xs transition-colors ${
-                    widthMode === 'fullscreen' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {widthMode === 'fullscreen' ? (
-                    <Minimize2 className="w-3.5 h-3.5" />
-                  ) : (
-                    <Maximize2 className="w-3.5 h-3.5" />
-                  )}
-                </button>
-              </div>
-
-              {/* Prev / Next */}
-              <div className="flex items-center border border-border rounded-lg bg-background p-0.5 mr-1">
-                <button
-                  type="button"
-                  onClick={onPrev}
-                  disabled={currentIndex <= 0}
-                  className="p-1 rounded text-muted-foreground hover:text-foreground disabled:opacity-30"
-                  title="Dự án trước"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                </button>
-                <span className="text-[11px] px-1 font-mono text-muted-foreground">
-                  {currentIndex + 1}/{totalCount}
-                </span>
-                <button
-                  type="button"
-                  onClick={onNext}
-                  disabled={currentIndex >= totalCount - 1}
-                  className="p-1 rounded text-muted-foreground hover:text-foreground disabled:opacity-30"
-                  title="Dự án tiếp theo"
-                >
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={onClose}
-                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-
-          {/* Body Content */}
-          <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-6 custom-scrollbar">
+    <DetailDrawerShell
+      ariaLabel={`Chi tiết dự án ${project.name}`}
+      icon={<FolderKanban className="w-5 h-5" />}
+      title="Chi tiết Dự án"
+      subtitle={`${project.code} • ${project.name}`}
+      currentIndex={currentIndex}
+      totalCount={totalCount}
+      onPrev={onPrev}
+      onNext={onNext}
+      onClose={onClose}
+      onCopy={handleCopy}
+      copied={copiedAll}
+      onEdit={() => onEdit(project)}
+      onDelete={() => onDelete(project.id)}
+      deleteConfirmMessage={`Xác nhận xoá dự án ${project.code}?`}
+      bodyClassName="flex-1 overflow-y-auto p-4 md:p-6 space-y-6 custom-scrollbar"
+    >
             {/* Hero Card */}
             <div className="p-4 rounded-2xl border border-border bg-muted/20 space-y-3">
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
@@ -386,42 +254,6 @@ Tiến độ: ${project.progress}%`;
                 )}
               </div>
             </div>
-          </div>
-
-          {/* Footer */}
-          <div className="flex items-center justify-between px-4 py-3 border-t border-border bg-muted/30 shrink-0">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-1.5 rounded-xl border border-border bg-background hover:bg-muted text-foreground text-xs font-medium transition-colors"
-            >
-              Đóng
-            </button>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onEdit(project)}
-                className="px-3.5 py-1.5 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all active:scale-95"
-              >
-                <SquarePen className="w-3.5 h-3.5" />
-                <span>Chỉnh sửa</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (window.confirm(`Xác nhận xoá dự án ${project.code} - "${project.name}"?`)) {
-                    onDelete(project.id);
-                  }
-                }}
-                className="px-3.5 py-1.5 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20 text-xs font-semibold flex items-center gap-1.5 transition-all"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Xoá</span>
-              </button>
-            </div>
-          </div>
-      </div>
-    </>
+    </DetailDrawerShell>
   );
 };

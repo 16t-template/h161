@@ -1,23 +1,17 @@
 import React, { useState } from 'react';
 import {
-  X,
   Clock,
   Play,
-  SquarePen,
-  Trash2,
   Bell,
   FileText,
   CheckCircle2,
   XCircle,
-  Copy,
-  Check,
   Pin,
   Tag,
   RotateCcw,
-  ChevronLeft,
-  ChevronRight,
   Sparkles,
 } from 'lucide-react';
+import { DetailDrawerShell } from '../common/DetailDrawerShell';
 import { Trigger } from '../../types/trigger';
 import { formatDate } from '../../utils/dateUtils';
 
@@ -121,86 +115,31 @@ Kết quả: ${trigger.result || 'Chưa chạy'}`;
   const displayTime = trigger.runTime || (timePart ? timePart.slice(0, 5) : '09:00');
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden">
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-black/50 backdrop-blur-xs transition-opacity animate-in fade-in"
-        onClick={onClose}
-      />
-
-      <div className="fixed inset-y-0 right-0 max-w-full flex pl-10">
-        <div className="w-screen max-w-xl bg-card border-l border-border shadow-2xl flex flex-col animate-in slide-in-from-right duration-200">
-          {/* Top Bar with Navigation & Actions */}
-          <div className="px-5 py-3 border-b border-border flex items-center justify-between bg-muted/30">
-            <div className="flex items-center gap-1.5">
-              <span className="font-mono text-xs font-bold text-primary bg-primary/10 px-2 py-0.5 rounded-md">
-                {trigger.code}
-              </span>
-              {trigger.isPinned && (
-                <span className="p-1 rounded-md bg-amber-500/10 text-amber-600" title="Đã ghim">
-                  <Pin className="w-3.5 h-3.5 fill-current" />
-                </span>
-              )}
-            </div>
-
-            <div className="flex items-center gap-1">
-              {hasPrev && (
-                <button
-                  type="button"
-                  onClick={onPrev}
-                  className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground"
-                  title="Trigger trước"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-              )}
-              {hasNext && (
-                <button
-                  type="button"
-                  onClick={onNext}
-                  className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground"
-                  title="Trigger tiếp theo"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={handleCopy}
-                className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground"
-                title="Sao chép thông tin"
-              >
-                {copied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => onEdit(trigger)}
-                className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground"
-                title="Chỉnh sửa"
-              >
-                <SquarePen className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onDelete(trigger.id)}
-                className="p-1.5 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive"
-                title="Xóa"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                className="p-1.5 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground ml-1"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-
-          {/* Drawer Body */}
-          <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+    <DetailDrawerShell
+      ariaLabel={`Chi tiết trigger ${trigger.title}`}
+      icon={<Clock className="w-5 h-5" />}
+      title="Chi tiết Trigger"
+      subtitle={`${trigger.code} • ${trigger.title}`}
+      headerBadges={
+        trigger.isPinned ? (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-600 border border-amber-500/20">
+            <Pin className="w-3 h-3 fill-current" />
+            Đã ghim
+          </span>
+        ) : undefined
+      }
+      hasPrev={hasPrev}
+      hasNext={hasNext}
+      onPrev={onPrev}
+      onNext={onNext}
+      onClose={onClose}
+      onCopy={handleCopy}
+      copied={copied}
+      onEdit={() => onEdit(trigger)}
+      onDelete={() => onDelete(trigger.id)}
+      deleteConfirmMessage={`Xác nhận xóa trigger "${trigger.title}"?`}
+      bodyClassName="flex-1 overflow-y-auto p-5 space-y-4 text-xs custom-scrollbar"
+    >
             {runMessage && (
               <div className="p-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-medium flex items-center gap-2 animate-in fade-in">
                 <Sparkles className="w-4 h-4 shrink-0 text-emerald-600" />
@@ -368,30 +307,6 @@ Kết quả: ${trigger.result || 'Chưa chạy'}`;
                 </div>
               )}
             </div>
-          </div>
-
-          {/* Footer Actions */}
-          <div className="px-5 py-3 border-t border-border flex items-center justify-between bg-muted/30">
-            <button
-              type="button"
-              onClick={() => onDelete(trigger.id)}
-              className="h-8 px-3 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive text-xs font-semibold flex items-center gap-1.5 transition-colors"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Xóa trigger</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onEdit(trigger)}
-              className="h-8 px-4 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
-            >
-              <SquarePen className="w-3.5 h-3.5" />
-              <span>Chỉnh sửa</span>
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+    </DetailDrawerShell>
   );
 };

@@ -46,7 +46,6 @@ import { useIsMobile } from '../../hooks/useIsMobile';
 import { PasswordFormDrawer } from './PasswordFormDrawer';
 import { PasswordDetailDrawer } from './PasswordDetailDrawer';
 import { PasswordGeneratorModal } from './PasswordGeneratorModal';
-import { ExtensionSyncModal } from './ExtensionSyncModal';
 import { MasterPinModal } from './MasterPinModal';
 import { PasswordStatsTab } from './PasswordStatsTab';
 import { useAutoSync } from '../../hooks/useAutoSync';
@@ -292,7 +291,6 @@ export const PasswordPage: React.FC<PasswordPageProps> = ({ onBack }) => {
 
   // Modals & Drawers
   const [isGeneratorOpen, setIsGeneratorOpen] = useState(false);
-  const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
   const [pinModalState, setPinModalState] = useState<{
     isOpen: boolean;
     mode: 'unlock' | 'setup' | 'change';
@@ -1082,17 +1080,6 @@ export const PasswordPage: React.FC<PasswordPageProps> = ({ onBack }) => {
                     <span className="hidden sm:inline">Tạo mật khẩu</span>
                   </button>
 
-                  {/* Extension Sync Bridge */}
-                  <button
-                    type="button"
-                    onClick={() => setIsSyncModalOpen(true)}
-                    className="h-8 px-2.5 rounded-lg border border-blue-500/30 bg-blue-500/10 text-blue-600 hover:bg-blue-500/20 text-xs font-medium flex items-center gap-1.5 transition-colors"
-                    title="Kết nối với Chrome Extension"
-                  >
-                    <Layers className="w-3.5 h-3.5" />
-                    <span className="hidden md:inline">Extension</span>
-                  </button>
-
                   {/* Google Sheets Realtime Badge */}
                   <RealtimeSyncBadge
                     isSyncing={isSyncing}
@@ -1561,13 +1548,6 @@ export const PasswordPage: React.FC<PasswordPageProps> = ({ onBack }) => {
       <PasswordGeneratorModal
         isOpen={isGeneratorOpen}
         onClose={() => setIsGeneratorOpen(false)}
-      />
-
-      {/* Extension Sync Bridge Modal */}
-      <ExtensionSyncModal
-        isOpen={isSyncModalOpen}
-        onClose={() => setIsSyncModalOpen(false)}
-        passwords={passwords}
       />
 
       {/* Master PIN Modal */}

@@ -1,12 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   FileText,
-  PanelRightClose,
-  PanelRight,
-  PanelRightOpen,
-  ChevronLeft,
-  ChevronRight,
-  X,
   Printer,
   Calendar,
   CalendarClock,
@@ -25,10 +19,8 @@ import {
   History,
   MessageSquare,
   Paperclip,
-  Copy,
-  SquarePen,
-  Trash2,
 } from 'lucide-react';
+import { DetailDrawerShell } from '../common/DetailDrawerShell';
 import { CostProposal, ApprovalStatus } from '../../types/cost-proposal';
 import { employeeService } from '../../services/employeeService';
 import {
@@ -53,7 +45,6 @@ interface CostProposalDetailDrawerProps {
   onSubmitForApproval: (id: string) => void;
 }
 
-type DrawerWidthMode = 'narrow' | 'normal' | 'wide';
 type ActivityTab = 'changes' | 'approval' | 'discussion' | 'attachments';
 
 export const CostProposalDetailDrawer: React.FC<CostProposalDetailDrawerProps> = ({
@@ -68,7 +59,6 @@ export const CostProposalDetailDrawer: React.FC<CostProposalDetailDrawerProps> =
   onCopy,
   onSubmitForApproval,
 }) => {
-  const [widthMode, setWidthMode] = useState<DrawerWidthMode>('normal');
   const [activeTab, setActiveTab] = useState<ActivityTab>('changes');
 
   // Master Data States
@@ -219,142 +209,23 @@ export const CostProposalDetailDrawer: React.FC<CostProposalDetailDrawerProps> =
     }
   };
 
-  const getWidthClass = () => {
-    switch (widthMode) {
-      case 'narrow':
-        return 'w-full max-w-xl';
-      case 'wide':
-        return 'w-full max-w-5xl';
-      case 'normal':
-      default:
-        return 'w-full max-w-3xl';
-    }
-  };
-
   return (
-    <>
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-black/45 z-40 transition-opacity animate-in fade-in duration-200"
-        onClick={onClose}
-      />
-
-      {/* Slide-over Drawer Panel */}
-      <div
-        className={`fixed inset-y-0 right-0 ${getWidthClass()} bg-card shadow-2xl flex flex-col h-[100dvh] border-l border-border/40 outline-none z-50 animate-in slide-in-from-right duration-200`}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Chi tiết đề xuất chi phí"
-      >
-        {/* Header */}
-        <div
-          className="flex items-center justify-between gap-4 border-b border-border/60 bg-card shrink-0 px-4 py-2.5 sm:px-5"
-          style={{ paddingTop: 'max(0.6rem, env(safe-area-inset-top, 0px))' }}
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2.5 rounded-xl bg-primary/10 text-primary shrink-0">
-              <FileText className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-base font-semibold text-foreground leading-tight truncate">
-                Chi tiết đề xuất chi phí
-              </h3>
-              <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">
-                Phiếu: {proposal.code}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1 shrink-0">
-            {/* Width Adjustment */}
-            <div
-              role="group"
-              aria-label="Bề rộng ngăn bên"
-              className="flex items-center gap-0.5 shrink-0 rounded-xl border border-border/60 p-0.5"
-            >
-              <button
-                type="button"
-                onClick={() => setWidthMode('narrow')}
-                aria-pressed={widthMode === 'narrow'}
-                title="Hẹp"
-                className={`p-1.5 rounded-lg transition-colors active:scale-90 ${
-                  widthMode === 'narrow'
-                    ? 'bg-muted text-foreground font-semibold'
-                    : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-                }`}
-              >
-                <PanelRightClose className="w-4 h-4 stroke-[2.25px]" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setWidthMode('normal')}
-                aria-pressed={widthMode === 'normal'}
-                title="Chuẩn"
-                className={`p-1.5 rounded-lg transition-colors active:scale-90 ${
-                  widthMode === 'normal'
-                    ? 'bg-muted text-foreground font-semibold'
-                    : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-                }`}
-              >
-                <PanelRight className="w-4 h-4 stroke-[2.25px]" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setWidthMode('wide')}
-                aria-pressed={widthMode === 'wide'}
-                title="Rộng"
-                className={`p-1.5 rounded-lg transition-colors active:scale-90 ${
-                  widthMode === 'wide'
-                    ? 'bg-muted text-foreground font-semibold'
-                    : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-                }`}
-              >
-                <PanelRightOpen className="w-4 h-4 stroke-[2.25px]" />
-              </button>
-            </div>
-
-            {/* Prev / Next record navigation */}
-            <div className="flex items-center gap-0.5 shrink-0 border-l border-border/60 pl-1 ml-1">
-              <button
-                type="button"
-                disabled={currentIndex <= 0}
-                onClick={onPrev}
-                aria-label="Bản ghi trước"
-                className="p-1.5 rounded-lg text-muted-foreground transition-colors active:scale-90 hover:bg-muted hover:text-foreground disabled:opacity-35 disabled:pointer-events-none"
-              >
-                <ChevronLeft className="w-5 h-5 stroke-[2.25px]" />
-              </button>
-              <span
-                className="px-1 text-xs font-medium text-muted-foreground tabular-nums select-none whitespace-nowrap"
-                aria-label={`Bản ghi ${currentIndex + 1} trên ${totalCount}`}
-              >
-                {currentIndex + 1}/{totalCount}
-              </span>
-              <button
-                type="button"
-                disabled={currentIndex >= totalCount - 1}
-                onClick={onNext}
-                aria-label="Bản ghi sau"
-                className="p-1.5 rounded-lg text-muted-foreground transition-colors active:scale-90 hover:bg-muted hover:text-foreground disabled:opacity-35 disabled:pointer-events-none"
-              >
-                <ChevronRight className="w-5 h-5 stroke-[2.25px]" />
-              </button>
-            </div>
-
-            {/* Close */}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Đóng"
-              className="p-2 rounded-xl hover:bg-muted text-muted-foreground hover:text-foreground transition-colors active:scale-90 shrink-0 ml-1"
-            >
-              <X className="w-5 h-5 stroke-[2.25px]" />
-            </button>
-          </div>
-        </div>
-
-        {/* Body Content */}
-        <div className="flex-1 overflow-y-auto bg-muted/40 p-4 sm:p-5 custom-scrollbar">
+    <DetailDrawerShell
+      ariaLabel="Chi tiết đề xuất chi phí"
+      icon={<FileText className="w-5 h-5" />}
+      title="Chi tiết đề xuất chi phí"
+      subtitle={`Phiếu: ${proposal.code}`}
+      currentIndex={currentIndex}
+      totalCount={totalCount}
+      onPrev={onPrev}
+      onNext={onNext}
+      onClose={onClose}
+      onCopy={() => onCopy(proposal)}
+      onEdit={() => onEdit(proposal)}
+      onDelete={() => onDelete(proposal.id)}
+      deleteConfirmMessage={`Xác nhận xóa đề xuất ${proposal.code}?`}
+      bodyClassName="flex-1 overflow-y-auto bg-muted/40 p-4 sm:p-5 custom-scrollbar"
+    >
           <div className="max-w-4xl mx-auto space-y-4 sm:space-y-5">
             {/* Hero Card */}
             <div className="bg-card p-4 rounded-xl border border-border shadow-sm flex items-center gap-4">
@@ -826,49 +697,6 @@ export const CostProposalDetailDrawer: React.FC<CostProposalDetailDrawerProps> =
               </div>
             </div>
           </div>
-        </div>
-
-        {/* Footer */}
-        <div
-          className="bg-card border-t border-border/60 flex items-center justify-between shadow-sticky shrink-0 w-full px-4 py-2 sm:px-5"
-          style={{ paddingBottom: 'max(0.6rem, env(safe-area-inset-bottom, 0px))' }}
-        >
-          <button
-            type="button"
-            onClick={onClose}
-            className="inline-flex items-center justify-center rounded-lg font-medium border border-border bg-background hover:bg-muted h-8 px-3 text-xs text-muted-foreground hover:text-foreground transition-all"
-          >
-            Đóng
-          </button>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onCopy(proposal)}
-              className="inline-flex items-center justify-center rounded-lg font-medium border border-border bg-background hover:bg-muted h-8 px-3 text-xs text-muted-foreground hover:text-foreground transition-all"
-            >
-              <Copy className="w-3.5 h-3.5 mr-1.5 shrink-0" />
-              Sao chép
-            </button>
-            <button
-              type="button"
-              onClick={() => onEdit(proposal)}
-              className="inline-flex items-center justify-center rounded-lg font-medium bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm h-8 px-3 text-xs transition-all active:scale-95"
-            >
-              <SquarePen className="w-3.5 h-3.5 mr-1.5 shrink-0" />
-              Sửa
-            </button>
-            <button
-              type="button"
-              onClick={() => onDelete(proposal.id)}
-              className="inline-flex items-center justify-center rounded-lg font-medium border border-rose-200 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20 h-8 px-3 text-xs transition-all active:scale-95"
-            >
-              <Trash2 className="w-3.5 h-3.5 mr-1.5 shrink-0" />
-              Xóa
-            </button>
-          </div>
-        </div>
-      </div>
-    </>
+    </DetailDrawerShell>
   );
 };

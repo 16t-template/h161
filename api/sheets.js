@@ -70,6 +70,8 @@ import {
   appendTriggerToSheet,
   updateTriggerInSheet,
   deleteTriggersFromSheet,
+  fetchGiaPhaFromSheet,
+  saveAllGiaPhaToSheet,
 } from '../server/sheetsService.mjs';
 import { uploadToCatbox } from '../server/catboxService.mjs';
 
@@ -795,6 +797,22 @@ export default async function handler(req, res) {
         return res.status(400).json({ success: false, error: 'Missing triggers array' });
       }
       const result = await saveAllTriggersToSheet(triggers);
+      return res.status(200).json({ success: true, count: result.count });
+    }
+
+    // --- GENEALOGY (GIA PHẢ) ---
+    if (action === 'genealogy' && req.method === 'GET') {
+      const members = await fetchGiaPhaFromSheet();
+      return res.status(200).json({ success: true, data: members });
+    }
+
+    if ((action === 'genealogy' || action === 'save-genealogy' || action === 'sync-genealogy') && req.method === 'POST') {
+      const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+      const members = body.members || body.data || [];
+      if (!Array.isArray(members)) {
+        return res.status(400).json({ success: false, error: 'Missing genealogy members array' });
+      }
+      const result = await saveAllGiaPhaToSheet(members);
       return res.status(200).json({ success: true, count: result.count });
     }
 

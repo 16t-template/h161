@@ -1,26 +1,17 @@
 import React, { useState, useMemo } from 'react';
 import {
-  X,
-  ChevronLeft,
-  ChevronRight,
-  SquarePen,
-  Trash2,
   Landmark,
   Wallet,
   Smartphone,
   Copy,
   Check,
-  PanelRightClose,
-  PanelRight,
-  PanelRightOpen,
-  Maximize2,
-  Minimize2,
   Clock,
   DollarSign,
   FileText,
   Star,
   Receipt,
 } from 'lucide-react';
+import { DetailDrawerShell } from '../../../components/common/DetailDrawerShell';
 import { FinanceAccount } from '../../../types/financeMaster';
 import { CashTransaction } from '../../../types/cashTransaction';
 import { cashTransactionService } from '../../../services/cashTransactionService';
@@ -38,8 +29,6 @@ interface FinanceAccountDetailDrawerProps {
   onDelete: (id: string) => void;
 }
 
-type DrawerWidthMode = 'narrow' | 'normal' | 'wide' | 'fullscreen';
-
 export const FinanceAccountDetailDrawer: React.FC<FinanceAccountDetailDrawerProps> = ({
   account,
   transactions: propTransactions,
@@ -51,9 +40,6 @@ export const FinanceAccountDetailDrawer: React.FC<FinanceAccountDetailDrawerProp
   onEdit,
   onDelete,
 }) => {
-  const [widthMode, setWidthMode] = useState<DrawerWidthMode>('normal');
-  const [prevWidthMode, setPrevWidthMode] = useState<DrawerWidthMode>('normal');
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [copiedAll, setCopiedAll] = useState(false);
 
@@ -137,30 +123,6 @@ Ghi chú: ${account.note || '—'}`;
     setTimeout(() => setCopiedAll(false), 2000);
   };
 
-  const toggleFullscreen = () => {
-    if (widthMode === 'fullscreen') {
-      setWidthMode(prevWidthMode);
-    } else {
-      setPrevWidthMode(widthMode);
-      setWidthMode('fullscreen');
-    }
-  };
-
-  const getDrawerWidthStyle = () => {
-    switch (widthMode) {
-      case 'narrow':
-        return 'min(480px, 100vw)';
-      case 'normal':
-        return 'min(640px, 100vw)';
-      case 'wide':
-        return 'min(980px, 100vw)';
-      case 'fullscreen':
-        return '100vw';
-      default:
-        return 'min(640px, 100vw)';
-    }
-  };
-
   const typeConfig = {
     bank: { label: 'Tài khoản Ngân hàng', icon: Landmark, color: 'bg-blue-500/10 text-blue-600 border-blue-500/20' },
     cash: { label: 'Quỹ Tiền mặt', icon: Wallet, color: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20' },
@@ -170,120 +132,23 @@ Ghi chú: ${account.note || '—'}`;
   const TypeIcon = typeConfig.icon;
 
   return (
-    <>
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm animate-in fade-in-0 duration-200"
-        onClick={onClose}
-      />
-
-      {/* Main Drawer Container */}
-      <div
-        className="fixed inset-y-0 right-0 z-50 flex flex-col bg-card border-l border-border shadow-2xl transition-[width] duration-300 ease-in-out"
-        style={{
-          width: getDrawerWidthStyle(),
-          maxWidth: '100vw',
-        }}
-      >
-          {/* Header */}
-          <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-muted/40">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-primary/10 text-primary shrink-0">
-                {account.code}
-              </span>
-              <h2 className="text-sm font-semibold truncate text-foreground">
-                {account.accountName}
-              </h2>
-            </div>
-
-            <div className="flex items-center gap-1 shrink-0">
-              {/* Width Controls */}
-              <div className="hidden md:flex items-center border border-border rounded-lg bg-background p-0.5 mr-1">
-                <button
-                  type="button"
-                  title="Gọn (440px)"
-                  onClick={() => setWidthMode('narrow')}
-                  className={`p-1 rounded text-xs transition-colors ${
-                    widthMode === 'narrow' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  <PanelRightClose className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  title="Vừa (580px)"
-                  onClick={() => setWidthMode('normal')}
-                  className={`p-1 rounded text-xs transition-colors ${
-                    widthMode === 'normal' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  <PanelRight className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  title="Rộng (820px)"
-                  onClick={() => setWidthMode('wide')}
-                  className={`p-1 rounded text-xs transition-colors ${
-                    widthMode === 'wide' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  <PanelRightOpen className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  title={widthMode === 'fullscreen' ? 'Thu nhỏ' : 'Toàn màn hình'}
-                  onClick={toggleFullscreen}
-                  className={`p-1 rounded text-xs transition-colors ${
-                    widthMode === 'fullscreen' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {widthMode === 'fullscreen' ? (
-                    <Minimize2 className="w-3.5 h-3.5" />
-                  ) : (
-                    <Maximize2 className="w-3.5 h-3.5" />
-                  )}
-                </button>
-              </div>
-
-              {/* Prev / Next */}
-              <div className="flex items-center border border-border rounded-lg bg-background p-0.5 mr-1">
-                <button
-                  type="button"
-                  onClick={onPrev}
-                  disabled={currentIndex <= 0}
-                  className="p-1 rounded text-muted-foreground hover:text-foreground disabled:opacity-30"
-                  title="Tài khoản trước"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                </button>
-                <span className="text-[11px] px-1 font-mono text-muted-foreground">
-                  {currentIndex + 1}/{totalCount}
-                </span>
-                <button
-                  type="button"
-                  onClick={onNext}
-                  disabled={currentIndex >= totalCount - 1}
-                  className="p-1 rounded text-muted-foreground hover:text-foreground disabled:opacity-30"
-                  title="Tài khoản tiếp theo"
-                >
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              {/* Close */}
-              <button
-                type="button"
-                onClick={onClose}
-                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted"
-                title="Đóng (Esc)"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-
-          {/* Body Content */}
-          <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-6">
+    <DetailDrawerShell
+      ariaLabel={`Chi tiết tài khoản ${account.accountName}`}
+      icon={<TypeIcon className="w-5 h-5" />}
+      title="Tài khoản Tài chính"
+      subtitle={`${account.code} • ${account.accountName}`}
+      currentIndex={currentIndex}
+      totalCount={totalCount}
+      onPrev={onPrev}
+      onNext={onNext}
+      onClose={onClose}
+      onCopy={handleCopyAll}
+      copied={copiedAll}
+      onEdit={() => onEdit(account)}
+      onDelete={() => onDelete(account.code || account.id)}
+      deleteConfirmMessage={`Xác nhận xoá tài khoản ${account.accountName}?`}
+      bodyClassName="flex-1 overflow-y-auto p-4 md:p-6 space-y-6 custom-scrollbar"
+    >
             {/* Bank Card / Hero Visual */}
             <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 via-primary/95 to-slate-950 p-6 text-white shadow-xl">
               <div className="flex items-center justify-between">
@@ -511,56 +376,6 @@ Ghi chú: ${account.note || '—'}`;
                 </div>
               </div>
             </div>
-          </div>
-
-          {/* Footer Actions */}
-          <div className="p-4 border-t border-border bg-card flex items-center justify-between gap-3">
-            {showDeleteConfirm ? (
-              <div className="flex items-center gap-2 w-full justify-end animate-in fade-in-0">
-                <span className="text-xs text-rose-600 font-medium mr-2">Xác nhận xoá tài khoản này?</span>
-                <button
-                  type="button"
-                  onClick={() => setShowDeleteConfirm(false)}
-                  className="px-3 py-1.5 text-xs font-medium rounded-lg border border-border hover:bg-muted text-foreground"
-                >
-                  Huỷ
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onDelete(account.code || account.id);
-                    onClose();
-                  }}
-                  className="px-3 py-1.5 text-xs font-medium rounded-lg bg-rose-600 hover:bg-rose-700 text-white"
-                >
-                  Xoá vĩnh viễn
-                </button>
-              </div>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setShowDeleteConfirm(true)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-rose-200 dark:border-rose-900/50 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 dark:text-rose-400 transition-colors"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Xoá</span>
-                </button>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onEdit(account)}
-                    className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-medium rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm shadow-primary/20 transition-all"
-                  >
-                    <SquarePen className="w-3.5 h-3.5" />
-                    <span>Chỉnh sửa</span>
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-      </div>
-    </>
+    </DetailDrawerShell>
   );
 };

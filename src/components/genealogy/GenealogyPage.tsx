@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   GitFork,
   LayoutGrid,
@@ -8,6 +8,7 @@ import {
   Users,
   Sparkles,
   ArrowLeft,
+  RefreshCw,
 } from 'lucide-react';
 import { FamilyMember, RelationshipType } from '../../types/genealogy';
 import { genealogyService } from '../../services/genealogyService';
@@ -25,6 +26,36 @@ type ViewMode = 'workflow' | 'table' | 'stats';
 export const GenealogyPage: React.FC<GenealogyPageProps> = ({ onBack }) => {
   const [viewMode, setViewMode] = useState<ViewMode>('workflow');
   const [members, setMembers] = useState<FamilyMember[]>(() => genealogyService.getMembers());
+  const [isSyncing, setIsSyncing] = useState(false);
+
+  const syncWithSheet = useCallback(async (forcePushLocal = false) => {
+    setIsSyncing(true);
+    try {
+      if (forcePushLocal) {
+        const current = genealogyService.getMembers();
+        await genealogyService.syncToSheet(current);
+      } else {
+        const sheetMembers = await genealogyService.fetchFromSheet();
+        if (sheetMembers.length > 0) {
+          genealogyService.saveMembers(sheetMembers, true);
+          setMembers(sheetMembers);
+        } else {
+          const localMembers = genealogyService.getMembers();
+          if (localMembers.length > 0) {
+            await genealogyService.syncToSheet(localMembers);
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('Đồng bộ Gia phả với Google Sheet lỗi:', err);
+    } finally {
+      setIsSyncing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    syncWithSheet(false);
+  }, [syncWithSheet]);
 
   // Drawer / Modal states
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -317,6 +348,17 @@ export const GenealogyPage: React.FC<GenealogyPageProps> = ({ onBack }) => {
               <span>Thống kê</span>
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => syncWithSheet(true)}
+            disabled={isSyncing}
+            title="Lưu toàn bộ sơ đồ gia phả lên Google Sheet (tab GiaPha)"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-card hover:bg-muted text-foreground text-xs font-semibold border border-border shadow-2xs hover:scale-102 active:scale-98 transition-all cursor-pointer shrink-0 disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 ${isSyncing ? 'animate-spin' : ''}`} />
+            <span className="hidden sm:inline">{isSyncing ? 'Đang đồng bộ...' : 'Lưu Sheet'}</span>
+          </button>
 
           <button
             type="button"

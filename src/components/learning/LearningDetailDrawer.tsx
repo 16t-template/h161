@@ -1,20 +1,15 @@
 import React, { useState } from 'react';
 import {
   X,
-  Edit,
-  Trash2,
   Pin,
   ExternalLink,
   Calendar,
-  Copy,
-  Check,
-  ChevronLeft,
-  ChevronRight,
   Link2,
   Image as ImageIcon,
   Printer,
   Sparkles,
 } from 'lucide-react';
+import { DetailDrawerShell } from '../common/DetailDrawerShell';
 import { LearningEntry } from '../../types/learning';
 import { MarkdownRenderer } from '../notes/MarkdownRenderer';
 import { getLearningEntryImages } from './LearningPage';
@@ -56,112 +51,48 @@ export const LearningDetailDrawer: React.FC<LearningDetailDrawerProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden">
-      {/* Backdrop */}
-      <div className="absolute inset-0 bg-background/80 backdrop-blur-xs transition-opacity" onClick={onClose} />
-
-      <div className="fixed inset-y-0 right-0 max-w-full flex pl-0 sm:pl-10">
-        <div className="w-screen max-w-full sm:max-w-3xl bg-card border-l border-border shadow-2xl flex flex-col">
-          {/* Header */}
-          <div className="px-4 sm:px-6 py-3 border-b border-border bg-card flex items-center justify-between shrink-0">
-            {/* Left: Code, Pin, Navigation */}
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-md bg-muted text-muted-foreground border border-border">
-                {entry.code}
-              </span>
-
-              <button
-                type="button"
-                onClick={() => onTogglePin(entry.id)}
-                title={entry.isPinned ? 'Đang ghim (Bấm để bỏ ghim)' : 'Ghim bài học này'}
-                className={`p-1.5 rounded-lg border text-xs transition-colors ${
-                  entry.isPinned
-                    ? 'bg-amber-500/15 border-amber-500/30 text-amber-600 dark:text-amber-400'
-                    : 'border-border text-muted-foreground hover:bg-muted'
-                }`}
-              >
-                <Pin className={`w-3.5 h-3.5 ${entry.isPinned ? 'fill-current' : ''}`} />
-              </button>
-
-              {/* Prev / Next */}
-              {(hasPrev || hasNext) && (
-                <div className="flex items-center gap-0.5 border border-border rounded-lg p-0.5 ml-2">
-                  <button
-                    type="button"
-                    disabled={!hasPrev}
-                    onClick={onPrev}
-                    title="Bài trước"
-                    className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:pointer-events-none"
-                  >
-                    <ChevronLeft className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!hasNext}
-                    onClick={onNext}
-                    title="Bài tiếp theo"
-                    className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:pointer-events-none"
-                  >
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Right: Action Buttons */}
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={handleCopyContent}
-                title="Sao chép nội dung"
-                className="p-1.5 rounded-lg border border-border hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
-              >
-                {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => window.print()}
-                title="In bài học"
-                className="p-1.5 rounded-lg border border-border hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
-              >
-                <Printer className="w-3.5 h-3.5" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onEdit(entry)}
-                className="px-2.5 py-1 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-xs font-medium flex items-center gap-1"
-              >
-                <Edit className="w-3.5 h-3.5" />
-                <span>Sửa</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (window.confirm(`Bạn có chắc chắn muốn xóa bài học "${entry.title}"?`)) {
-                    onDelete(entry.id);
-                  }
-                }}
-                className="p-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 transition-colors"
-                title="Xóa bài học này"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-
-              <button
-                type="button"
-                onClick={onClose}
-                className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors ml-1"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-
-          {/* Drawer Body */}
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+    <>
+      <DetailDrawerShell
+        ariaLabel={`Chi tiết bài học ${entry.title}`}
+        icon={<Sparkles className="w-5 h-5" />}
+        title="Kiến thức & Học tập"
+        subtitle={`${entry.code} • ${entry.title}`}
+        headerBadges={
+          <button
+            type="button"
+            onClick={() => onTogglePin(entry.id)}
+            title={entry.isPinned ? 'Đang ghim (Bấm để bỏ ghim)' : 'Ghim bài học này'}
+            className={`p-1 rounded-lg text-xs transition-colors cursor-pointer ${
+              entry.isPinned
+                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+            }`}
+          >
+            <Pin className={`w-3.5 h-3.5 ${entry.isPinned ? 'fill-current' : ''}`} />
+          </button>
+        }
+        hasPrev={hasPrev}
+        hasNext={hasNext}
+        onPrev={onPrev}
+        onNext={onNext}
+        onClose={onClose}
+        onCopy={handleCopyContent}
+        copied={copied}
+        onEdit={() => onEdit(entry)}
+        onDelete={() => onDelete(entry.id)}
+        deleteConfirmMessage={`Bạn có chắc chắn muốn xóa bài học "${entry.title}"?`}
+        footerExtraActions={
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center justify-center whitespace-nowrap rounded-lg font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 hover:bg-muted h-8 px-2.5 sm:px-3 text-xs text-muted-foreground hover:text-foreground border border-border cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5 sm:mr-1.5 shrink-0" />
+            <span className="hidden xs:inline">In bài học</span>
+          </button>
+        }
+        bodyClassName="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 custom-scrollbar"
+      >
             {/* Cover Banner */}
             {entry.coverUrl && (
               <div
@@ -306,9 +237,7 @@ export const LearningDetailDrawer: React.FC<LearningDetailDrawerProps> = ({
                 </div>
               );
             })()}
-          </div>
-        </div>
-      </div>
+      </DetailDrawerShell>
 
       {/* Full-size Image Viewer Modal */}
       {activeImageModal && (
@@ -328,6 +257,6 @@ export const LearningDetailDrawer: React.FC<LearningDetailDrawerProps> = ({
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 };

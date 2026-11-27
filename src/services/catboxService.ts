@@ -4,6 +4,8 @@
  * using the backend proxy endpoint /api/upload with userhash: 457cab18a14302fef9eba0e24
  */
 
+import { API_BASE } from '../utils/platform';
+
 export interface CatboxUploadResult {
   success: boolean;
   url?: string;
@@ -48,31 +50,43 @@ export const catboxService = {
     filename: string = 'image.png',
     mimeType: string = 'image/png'
   ): Promise<string> {
-    try {
-      const res = await fetch('/api/upload', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          base64,
-          filename: filename || 'image.png',
-          mimeType: mimeType || 'image/png',
-        }),
-      });
+    const payload = JSON.stringify({
+      base64,
+      filename: filename || 'image.png',
+      mimeType: mimeType || 'image/png',
+    });
 
-      if (!res.ok) {
-        const errorText = await res.text();
-        throw new Error(`Upload failed (${res.status}): ${errorText}`);
-      }
-
-      const data = await res.json();
-      if (!data.success || !data.url) {
-        throw new Error(data.error || 'Upload lên Catbox không thành công');
-      }
-
-      return data.url;
-    } catch (err: any) {
-      console.error('Catbox upload error:', err);
-      throw err;
+    const endpoints = ['/api/upload'];
+    if (typeof window !== 'undefined' && API_BASE && window.location.origin !== API_BASE) {
+      endpoints.push(`${API_BASE}/api/upload`);
     }
+
+    let lastError: Error | null = null;
+    for (const endpoint of endpoints) {
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: payload,
+        });
+
+        if (!res.ok) {
+          const errorText = await res.text();
+          throw new Error(`Upload failed (${res.status}): ${errorText}`);
+        }
+
+        const data = await res.json();
+        if (!data.success || !data.url) {
+          throw new Error(data.error || 'Upload ảnh không thành công');
+        }
+
+        return data.url;
+      } catch (err: any) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+      }
+    }
+
+    console.error('Image upload error:', lastError);
+    throw lastError || new Error('Upload ảnh không thành công');
   },
 };

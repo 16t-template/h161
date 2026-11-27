@@ -517,6 +517,7 @@ export const NoteFormDrawer: React.FC<NoteFormDrawerProps> = ({
     setPasteToast('☁️ Đang tải ảnh lên Catbox...');
     try {
       const fileList = Array.from(files);
+      let hasFallback = false;
       for (const file of fileList) {
         try {
           const url = await catboxService.uploadFile(file);
@@ -530,6 +531,7 @@ export const NoteFormDrawer: React.FC<NoteFormDrawerProps> = ({
           };
           setAttachments((prev) => [...prev, newAttach]);
         } catch (fileErr) {
+          hasFallback = true;
           console.warn('Catbox upload failed for file, fallback to local:', fileErr);
           const reader = new FileReader();
           reader.onload = (evt) => {
@@ -549,7 +551,11 @@ export const NoteFormDrawer: React.FC<NoteFormDrawerProps> = ({
           reader.readAsDataURL(file);
         }
       }
-      setPasteToast('✅ Đã lưu ảnh vào thư viện đính kèm (Catbox)!');
+      setPasteToast(
+        hasFallback
+          ? '⚠️ Lỗi API tải ảnh, đã lưu tạm dạng local!'
+          : '✅ Đã lưu ảnh vào thư viện đính kèm!'
+      );
       setTimeout(() => setPasteToast(null), 3000);
     } finally {
       setIsUploadingGallery(false);
@@ -563,11 +569,13 @@ export const NoteFormDrawer: React.FC<NoteFormDrawerProps> = ({
 
   // Clipboard Paste Image Handler (Ctrl + V)
   const processPastedImage = async (file: File) => {
-    setPasteToast('☁️ Đang tải ảnh Clipboard lên Catbox...');
+    setPasteToast('☁️ Đang tải ảnh Clipboard lên server...');
     let url = '';
+    let usedFallback = false;
     try {
       url = await catboxService.uploadFile(file);
     } catch (err) {
+      usedFallback = true;
       console.warn('Catbox upload failed for pasted image, fallback to local:', err);
       url = await new Promise((resolve) => {
         const reader = new FileReader();
@@ -597,7 +605,11 @@ export const NoteFormDrawer: React.FC<NoteFormDrawerProps> = ({
         setContent(newContent);
       }
 
-      setPasteToast('✅ Đã tải ảnh lên Catbox & chèn vào bài viết (Ctrl + V)!');
+      setPasteToast(
+        usedFallback
+          ? '⚠️ Lỗi API tải ảnh, đã chèn ảnh tạm dạng local!'
+          : '✅ Đã tải ảnh lên & chèn vào bài viết (Ctrl + V)!'
+      );
       setTimeout(() => setPasteToast(null), 3500);
     }
   };

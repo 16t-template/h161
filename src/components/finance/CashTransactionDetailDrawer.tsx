@@ -1,18 +1,9 @@
 import React, { useState, useMemo } from 'react';
 import {
-  X,
-  ChevronLeft,
-  ChevronRight,
-  SquarePen,
-  Trash2,
   Printer,
+  SquarePen,
   Copy,
   Check,
-  PanelRightClose,
-  PanelRight,
-  PanelRightOpen,
-  Maximize2,
-  Minimize2,
   FileText,
   Pin,
   User,
@@ -21,7 +12,6 @@ import {
   ArrowLeftRight,
   Receipt,
   Download,
-  AlertCircle,
   Building2,
   CreditCard,
   Calendar,
@@ -33,6 +23,7 @@ import {
   ShieldCheck,
   Users,
 } from 'lucide-react';
+import { DetailDrawerShell } from '../common/DetailDrawerShell';
 import { CashTransaction } from '../../types/cashTransaction';
 import {
   FinanceCategory,
@@ -66,7 +57,6 @@ interface CashTransactionDetailDrawerProps {
   onNavigateToModule?: (path: string) => void;
 }
 
-type DrawerWidthMode = 'narrow' | 'normal' | 'wide' | 'fullscreen';
 type DetailTab = 'overview' | 'voucher' | 'attachments';
 
 export const CashTransactionDetailDrawer: React.FC<CashTransactionDetailDrawerProps> = ({
@@ -111,10 +101,7 @@ export const CashTransactionDetailDrawer: React.FC<CashTransactionDetailDrawerPr
     return timeStr;
   };
 
-  const [widthMode, setWidthMode] = useState<DrawerWidthMode>('normal');
-  const [prevWidthMode, setPrevWidthMode] = useState<DrawerWidthMode>('normal');
   const [activeTab, setActiveTab] = useState<DetailTab>('overview');
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedAll, setCopiedAll] = useState(false);
 
@@ -283,15 +270,6 @@ export const CashTransactionDetailDrawer: React.FC<CashTransactionDetailDrawerPr
     }
   };
 
-  const toggleFullscreen = () => {
-    if (widthMode === 'fullscreen') {
-      setWidthMode(prevWidthMode || 'normal');
-    } else {
-      setPrevWidthMode(widthMode);
-      setWidthMode('fullscreen');
-    }
-  };
-
   const handlePrint = () => {
     window.print();
   };
@@ -334,23 +312,6 @@ export const CashTransactionDetailDrawer: React.FC<CashTransactionDetailDrawerPr
     navigator.clipboard.writeText(lines.join('\n'));
     setCopiedAll(true);
     setTimeout(() => setCopiedAll(false), 2000);
-  };
-
-  const getDrawerWidthStyle = () => {
-    if (typeof window !== 'undefined' && window.innerWidth < 640) {
-      return '100vw';
-    }
-    switch (widthMode) {
-      case 'narrow':
-        return 'min(540px, 100vw)';
-      case 'wide':
-        return 'min(1024px, 100vw)';
-      case 'fullscreen':
-        return '100vw';
-      case 'normal':
-      default:
-        return 'min(768px, -6rem + 100vw)';
-    }
   };
 
   const isIncome = transaction.type === 'income';
@@ -420,167 +381,49 @@ export const CashTransactionDetailDrawer: React.FC<CashTransactionDetailDrawerPr
     : 'Chứng từ kế toán chuyển tiền nội bộ & ngân hàng';
 
   return (
-    <>
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 transition-opacity animate-in fade-in duration-200"
-        onClick={onClose}
-      />
-
-      {/* Main Drawer Container */}
-      <div
-        className="fixed inset-y-0 right-0 w-full bg-card shadow-2xl flex flex-col h-[100dvh] border-l border-border outline-none transform-gpu z-50 transition-[width] duration-200"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Hồ sơ Chứng từ Thu Chi"
-        tabIndex={-1}
-        style={{
-          width: getDrawerWidthStyle(),
-          transform: 'none',
-        }}
-      >
-        {/* Top Header */}
-        <div
-          className="flex items-center justify-between gap-4 border-b border-border bg-card shrink-0"
-          style={{
-            paddingTop: 'max(0.5rem, env(safe-area-inset-top, 0px))',
-            paddingBottom: '0.5rem',
-            paddingLeft: 'max(0.75rem, env(safe-area-inset-left, 0px))',
-            paddingRight: 'max(0.75rem, env(safe-area-inset-right, 0px))',
-          }}
+    <DetailDrawerShell
+      ariaLabel="Hồ sơ Chứng từ Thu Chi"
+      icon={<Receipt className="w-5 h-5" />}
+      title="Chi tiết Chứng từ Thu Chi"
+      subtitle={`${transaction.code} • ${transaction.title}`}
+      headerBadges={
+        onTogglePin ? (
+          <button
+            type="button"
+            onClick={() => onTogglePin(transaction.id)}
+            className={`p-1 rounded-lg transition-colors active:scale-90 cursor-pointer ${
+              transaction.isPinned
+                ? 'text-amber-500 bg-amber-500/10'
+                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+            }`}
+            title={transaction.isPinned ? 'Bỏ ghim' : 'Ghim phiếu lên đầu'}
+          >
+            <Pin className={`w-3.5 h-3.5 ${transaction.isPinned ? 'fill-current' : ''}`} />
+          </button>
+        ) : undefined
+      }
+      currentIndex={currentIdx}
+      totalCount={total}
+      onPrev={handlePrev}
+      onNext={handleNext}
+      onClose={onClose}
+      onCopy={handleCopyAll}
+      copied={copiedAll}
+      onEdit={() => onEdit(transaction)}
+      onDelete={() => onDelete(transaction.id)}
+      deleteConfirmMessage={`Xác nhận xóa chứng từ ${transaction.code}?`}
+      footerExtraActions={
+        <button
+          type="button"
+          onClick={handlePrint}
+          className="inline-flex items-center justify-center whitespace-nowrap rounded-lg font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 hover:bg-muted h-8 px-2.5 sm:px-3 text-xs text-muted-foreground hover:text-foreground border border-border cursor-pointer"
         >
-          {/* Left Title */}
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2.5 rounded-xl bg-primary/10 text-primary shrink-0">
-              <Receipt className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-base font-semibold text-foreground leading-tight truncate">
-                Chi tiết Chứng từ Thu Chi
-              </h3>
-              <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">
-                {transaction.code} • {transaction.title}
-              </p>
-            </div>
-          </div>
-
-          {/* Right Header Actions */}
-          <div className="flex items-center gap-1 shrink-0">
-            {onTogglePin && (
-              <button
-                type="button"
-                onClick={() => onTogglePin(transaction.id)}
-                className={`p-2 rounded-lg transition-colors active:scale-90 ${
-                  transaction.isPinned
-                    ? 'text-amber-500 bg-amber-500/10'
-                    : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-                }`}
-                title={transaction.isPinned ? 'Bỏ ghim' : 'Ghim phiếu lên đầu'}
-              >
-                <Pin className={`w-4 h-4 ${transaction.isPinned ? 'fill-current' : ''}`} />
-              </button>
-            )}
-
-            {/* Width Switcher (Tablet/Desktop) */}
-            <div
-              role="group"
-              aria-label="Bề rộng ngăn bên"
-              className="hidden sm:flex items-center gap-0.5 shrink-0 rounded-xl border border-border p-0.5"
-            >
-              <button
-                type="button"
-                aria-pressed={widthMode === 'narrow'}
-                aria-label="Hẹp"
-                title="Hẹp"
-                onClick={() => setWidthMode('narrow')}
-                className={`p-2 rounded-lg transition-colors active:scale-90 hover:bg-muted hover:text-foreground ${
-                  widthMode === 'narrow' ? 'bg-muted text-foreground' : 'text-muted-foreground'
-                }`}
-              >
-                <PanelRightClose className="w-4 h-4 stroke-[2.5px]" />
-              </button>
-              <button
-                type="button"
-                aria-pressed={widthMode === 'normal'}
-                aria-label="Chuẩn"
-                title="Chuẩn"
-                onClick={() => setWidthMode('normal')}
-                className={`p-2 rounded-lg transition-colors active:scale-90 hover:bg-muted hover:text-foreground ${
-                  widthMode === 'normal' ? 'bg-muted text-foreground' : 'text-muted-foreground'
-                }`}
-              >
-                <PanelRight className="w-4 h-4 stroke-[2.5px]" />
-              </button>
-              <button
-                type="button"
-                aria-pressed={widthMode === 'wide'}
-                aria-label="Rộng"
-                title="Rộng"
-                onClick={() => setWidthMode('wide')}
-                className={`p-2 rounded-lg transition-colors active:scale-90 hover:bg-muted hover:text-foreground ${
-                  widthMode === 'wide' ? 'bg-muted text-foreground' : 'text-muted-foreground'
-                }`}
-              >
-                <PanelRightOpen className="w-4 h-4 stroke-[2.5px]" />
-              </button>
-            </div>
-
-            {/* Navigation & Fullscreen */}
-            <div className="flex items-center gap-0.5 shrink-0">
-              <button
-                type="button"
-                disabled={currentIdx <= 0}
-                onClick={handlePrev}
-                aria-label="Bản ghi trước"
-                title="Bản ghi trước"
-                className="p-2 rounded-lg text-muted-foreground transition-colors active:scale-90 hover:bg-muted hover:text-foreground disabled:opacity-35 disabled:pointer-events-none"
-              >
-                <ChevronLeft className="w-5 h-5 stroke-[2.5px]" />
-              </button>
-              <span
-                className="px-1 text-xs font-medium text-muted-foreground tabular-nums select-none whitespace-nowrap"
-                aria-label={`Bản ghi ${currentIdx + 1} trên ${total}`}
-              >
-                {currentIdx + 1}/{total}
-              </span>
-              <button
-                type="button"
-                disabled={currentIdx >= total - 1}
-                onClick={handleNext}
-                aria-label="Bản ghi sau"
-                title="Bản ghi sau"
-                className="p-2 rounded-lg text-muted-foreground transition-colors active:scale-90 hover:bg-muted hover:text-foreground disabled:opacity-35 disabled:pointer-events-none"
-              >
-                <ChevronRight className="w-5 h-5 stroke-[2.5px]" />
-              </button>
-
-              <button
-                type="button"
-                onClick={toggleFullscreen}
-                aria-label={widthMode === 'fullscreen' ? 'Thu nhỏ' : 'Mở toàn màn hình'}
-                title={widthMode === 'fullscreen' ? 'Thu nhỏ' : 'Mở toàn màn hình'}
-                className="p-2 rounded-lg text-muted-foreground transition-colors active:scale-90 hover:bg-muted hover:text-foreground ml-1 border-l border-border rounded-l-none pl-2"
-              >
-                {widthMode === 'fullscreen' ? (
-                  <Minimize2 className="w-4 h-4 stroke-[2.5px]" />
-                ) : (
-                  <Maximize2 className="w-4 h-4 stroke-[2.5px]" />
-                )}
-              </button>
-            </div>
-
-            {/* Close Button */}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Đóng"
-              title="Đóng"
-              className="p-2.5 rounded-xl hover:bg-muted text-muted-foreground hover:text-foreground transition-colors active:scale-90 shrink-0"
-            >
-              <X className="w-5 h-5 stroke-[2.5px]" />
-            </button>
-          </div>
-        </div>
+          <Printer className="w-3.5 h-3.5 sm:mr-1.5 shrink-0" />
+          <span className="hidden xs:inline">In phiếu</span>
+        </button>
+      }
+      bodyClassName="flex-1 flex flex-col overflow-hidden"
+    >
 
         {/* Top View Selector Tabs */}
         <div className="flex items-center gap-2 px-4 sm:px-5 py-2 border-b border-border bg-card">
@@ -1377,99 +1220,6 @@ export const CashTransactionDetailDrawer: React.FC<CashTransactionDetailDrawerPr
           </div>
         </div>
 
-        {/* Sticky Footer */}
-        <div
-          className="bg-card border-t border-border flex flex-col-reverse sm:flex-row items-center shrink-0 w-full gap-2 z-10"
-          style={{
-            paddingTop: '0.5rem',
-            paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom, 0px))',
-            paddingLeft: 'max(0.75rem, env(safe-area-inset-left, 0px))',
-            paddingRight: 'max(0.75rem, env(safe-area-inset-right, 0px))',
-          }}
-        >
-          {showDeleteConfirm ? (
-            <div className="flex items-center justify-between w-full gap-2 animate-in fade-in duration-200">
-              <span className="text-xs font-semibold text-rose-600 flex items-center gap-1.5">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                Xác nhận xóa chứng từ {transaction.code}?
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowDeleteConfirm(false)}
-                  className="px-3 py-1.5 rounded-lg border border-border text-xs font-medium hover:bg-muted"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onDelete(transaction.id);
-                    setShowDeleteConfirm(false);
-                    onClose();
-                  }}
-                  className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 shadow-xs"
-                >
-                  Xác nhận xóa
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="flex items-center justify-between w-full gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="inline-flex items-center justify-center whitespace-nowrap rounded-lg font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 hover:bg-muted h-8 px-3 text-xs text-muted-foreground hover:text-foreground border border-border cursor-pointer"
-              >
-                Đóng
-              </button>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleCopyAll}
-                  className="inline-flex items-center justify-center whitespace-nowrap rounded-lg font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 hover:bg-muted h-8 px-3 text-xs text-muted-foreground hover:text-foreground border border-border cursor-pointer"
-                >
-                  {copiedAll ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 mr-1.5 shrink-0 text-emerald-500" />
-                      Đã sao chép
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5 mr-1.5 shrink-0" />
-                      Sao chép
-                    </>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={handlePrint}
-                  className="inline-flex items-center justify-center whitespace-nowrap rounded-lg font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 hover:bg-muted h-8 px-3 text-xs text-muted-foreground hover:text-foreground border border-border cursor-pointer"
-                >
-                  <Printer className="w-3.5 h-3.5 mr-1.5 shrink-0" />
-                  In phiếu
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onEdit(transaction)}
-                  className="inline-flex items-center justify-center whitespace-nowrap rounded-lg font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 h-8 px-3 text-xs bg-primary text-primary-foreground shadow-xs hover:bg-primary/90 cursor-pointer"
-                >
-                  <SquarePen className="w-3.5 h-3.5 mr-1.5 shrink-0" />
-                  Sửa
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowDeleteConfirm(true)}
-                  className="inline-flex items-center justify-center whitespace-nowrap rounded-lg font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 h-8 px-3 text-xs text-rose-600 hover:bg-rose-500/10 border border-rose-200 dark:border-rose-950 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5 mr-1.5 shrink-0" />
-                  Xóa
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-    </>
+    </DetailDrawerShell>
   );
 };

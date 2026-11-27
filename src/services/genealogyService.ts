@@ -5,6 +5,16 @@ import { generateId } from '../utils/idGenerator';
 
 const STORAGE_KEY = 'erp_genealogy_members_v1';
 
+let syncTimer: ReturnType<typeof setTimeout> | null = null;
+
+function saveLocalOnly(members: FamilyMember[]): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(members));
+  } catch (err) {
+    console.error('Lỗi lưu dữ liệu gia phả:', err);
+  }
+}
+
 export const genealogyService = {
   // Tạo danh sách thành viên gia phả trực tiếp từ DSNV mà không có dây nối trước
   generateMembersFromEmployees: (): FamilyMember[] => {
@@ -56,12 +66,40 @@ export const genealogyService = {
     return initial;
   },
 
-  saveMembers: (members: FamilyMember[]): void => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(members));
-    } catch (err) {
-      console.error('Lỗi lưu dữ liệu gia phả:', err);
+  saveMembers: (members: FamilyMember[], skipRemoteSync = false): void => {
+    saveLocalOnly(members);
+    if (!skipRemoteSync) {
+      genealogyService.scheduleSyncToSheet(members);
     }
+  },
+
+  fetchFromSheet: async (): Promise<FamilyMember[]> => {
+    const res = await fetch('/api/genealogy');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    if (!json.success || !Array.isArray(json.data)) {
+      throw new Error(json.error || 'Không đọc được dữ liệu GiaPha từ Google Sheet');
+    }
+    return json.data as FamilyMember[];
+  },
+
+  syncToSheet: async (members: FamilyMember[]): Promise<{ success: boolean; count?: number }> => {
+    const res = await fetch('/api/save-genealogy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ members }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  },
+
+  scheduleSyncToSheet: (members: FamilyMember[]): void => {
+    if (syncTimer) clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => {
+      genealogyService.syncToSheet(members).catch((err) => {
+        console.warn('Background GiaPha sheet sync failed:', err);
+      });
+    }, 800);
   },
 
   // Đồng bộ / Lấy lại toàn bộ từ Danh sách nhân viên (DSNV) không dây nối

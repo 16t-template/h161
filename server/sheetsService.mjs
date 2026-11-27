@@ -3,7 +3,7 @@ import path from 'path';
 import { webcrypto } from 'node:crypto';
 import { sheetsFetch as fetch } from './sheetsFetch.mjs';
 
-const SPREADSHEET_ID = '1Cx_84szeCGKoLhCSqumeCzKLCErXg1YStQeI_Lrq4nw';
+export const SPREADSHEET_ID = '1Cx_84szeCGKoLhCSqumeCzKLCErXg1YStQeI_Lrq4nw';
 const SERVICE_ACCOUNT_PATH = path.resolve(process.cwd(), 'service-account.json');
 
 /**
@@ -4802,6 +4802,205 @@ export async function deleteTriggersFromSheet(identifiers) {
   invalidateSheetCache('triggers');
   return { success: true, count: indicesToDelete.length };
 }
+
+// ============================================================================
+//  GIA PHẢ (GENEALOGY) - Sheet: GiaPha
+// ============================================================================
+
+const GIAPHA_HEADERS = [
+  'ID',
+  'Mã',
+  'Họ và tên',
+  'Giới tính',
+  'Đời',
+  'Ngày sinh',
+  'Năm sinh',
+  'Ngày mất',
+  'Năm mất',
+  'Còn sống',
+  'Nơi an nghỉ',
+  'Ảnh đại diện',
+  'Điện thoại',
+  'Địa chỉ',
+  'Quê quán',
+  'Chi tộc',
+  'Vai trò',
+  'Tiểu sử',
+  'Học vấn / Nghề nghiệp',
+  'Ghi chú',
+  'ID Cha',
+  'ID Mẹ',
+  'ID Vợ/Chồng',
+  'ID Con cái',
+  'Tọa độ X',
+  'Tọa độ Y',
+  'Ngày tạo',
+  'Cập nhật',
+];
+
+function memberToGiaPhaRow(m) {
+  return [
+    String(m.id || ''),
+    String(m.code || ''),
+    String(m.fullName || ''),
+    String(m.gender || 'male'),
+    String(m.generation ?? 1),
+    String(m.birthDate || ''),
+    m.birthYear !== undefined && m.birthYear !== null ? String(m.birthYear) : '',
+    String(m.deathDate || ''),
+    m.deathYear !== undefined && m.deathYear !== null ? String(m.deathYear) : '',
+    m.isAlive === false ? 'FALSE' : 'TRUE',
+    String(m.restingPlace || ''),
+    String(m.avatarUrl || ''),
+    String(m.phone || ''),
+    String(m.address || ''),
+    String(m.hometown || ''),
+    String(m.branch || ''),
+    String(m.roleInFamily || ''),
+    String(m.bio || ''),
+    String(m.education || ''),
+    String(m.notes || ''),
+    String(m.fatherId || ''),
+    String(m.motherId || ''),
+    JSON.stringify(Array.isArray(m.spouseIds) ? m.spouseIds : []),
+    JSON.stringify(Array.isArray(m.childrenIds) ? m.childrenIds : []),
+    String(Math.round(Number(m.x) || 0)),
+    String(Math.round(Number(m.y) || 0)),
+    String(m.createdAt || ''),
+    String(m.updatedAt || ''),
+  ];
+}
+
+function rowToGiaPhaMember(r, idx) {
+  const parseIdArray = (val) => {
+    if (!val) return [];
+    const s = String(val).trim();
+    if (!s) return [];
+    try {
+      const parsed = JSON.parse(s);
+      if (Array.isArray(parsed)) return parsed.filter(Boolean).map(String);
+    } catch {}
+    return s.split(',').map((x) => x.trim()).filter(Boolean);
+  };
+
+  return {
+    id: String(r[0] || `mem-${idx + 1}`).trim(),
+    code: String(r[1] || '').trim() || undefined,
+    fullName: String(r[2] || '').trim(),
+    gender: r[3] === 'female' ? 'female' : r[3] === 'other' ? 'other' : 'male',
+    generation: Math.max(1, parseInt(r[4], 10) || 1),
+    birthDate: String(r[5] || '').trim() || undefined,
+    birthYear: r[6] ? parseInt(r[6], 10) || undefined : undefined,
+    deathDate: String(r[7] || '').trim() || undefined,
+    deathYear: r[8] ? parseInt(r[8], 10) || undefined : undefined,
+    isAlive: String(r[9] || 'TRUE').toUpperCase() !== 'FALSE',
+    restingPlace: String(r[10] || '').trim() || undefined,
+    avatarUrl: String(r[11] || '').trim() || undefined,
+    phone: String(r[12] || '').trim() || undefined,
+    address: String(r[13] || '').trim() || undefined,
+    hometown: String(r[14] || '').trim() || undefined,
+    branch: String(r[15] || '').trim() || undefined,
+    roleInFamily: String(r[16] || '').trim() || undefined,
+    bio: String(r[17] || '').trim() || undefined,
+    education: String(r[18] || '').trim() || undefined,
+    notes: String(r[19] || '').trim() || undefined,
+    fatherId: String(r[20] || '').trim() || undefined,
+    motherId: String(r[21] || '').trim() || undefined,
+    spouseIds: parseIdArray(r[22]),
+    childrenIds: parseIdArray(r[23]),
+    x: Number(r[24]) || 0,
+    y: Number(r[25]) || 0,
+    createdAt: String(r[26] || '').trim() || undefined,
+    updatedAt: String(r[27] || '').trim() || undefined,
+  };
+}
+
+export async function ensureGiaPhaTabExists() {
+  const token = await getAccessToken();
+  const metaRes = await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}?fields=sheets.properties`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  if (!metaRes.ok) throw new Error(`Fetch metadata failed: ${await metaRes.text()}`);
+  const meta = await metaRes.json();
+  const existingSheets = (meta.sheets || []).map((s) => s.properties.title);
+
+  if (!existingSheets.includes('GiaPha')) {
+    await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}:batchUpdate`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          requests: [{ addSheet: { properties: { title: 'GiaPha' } } }],
+        }),
+      }
+    );
+
+    await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/GiaPha!A1:AB1?valueInputOption=USER_ENTERED`,
+      {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ values: [GIAPHA_HEADERS] }),
+      }
+    );
+  }
+}
+
+export async function fetchGiaPhaFromSheet() {
+  const cached = getCachedSheetData('genealogy');
+  if (cached) return cached;
+  await ensureGiaPhaTabExists();
+  const token = await getAccessToken();
+  const res = await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/GiaPha!A2:AB`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  if (!res.ok) throw new Error(`Fetch GiaPha failed: ${await res.text()}`);
+  const data = await res.json();
+  const rows = data.values || [];
+  const result = rows.filter((r) => r && (r[0] || r[2])).map((r, idx) => rowToGiaPhaMember(r, idx));
+  setCachedSheetData('genealogy', result);
+  return result;
+}
+
+export async function saveAllGiaPhaToSheet(members) {
+  await ensureGiaPhaTabExists();
+  const token = await getAccessToken();
+  const rows = (members || []).map((m) => memberToGiaPhaRow(m));
+  const values = [GIAPHA_HEADERS, ...rows];
+
+  await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/GiaPha!A1:AB5000:clear`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+
+  const res = await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/GiaPha!A1:AB${values.length}?valueInputOption=USER_ENTERED`,
+    {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ values }),
+    }
+  );
+  if (!res.ok) throw new Error(`Save GiaPha failed: ${await res.text()}`);
+  setCachedSheetData('genealogy', members);
+  return { success: true, count: rows.length };
+}
+
 
 
 

@@ -1,25 +1,91 @@
-import { getAccessToken } from './sheetsService.mjs';
+import {
+  SPREADSHEET_ID,
+  getAccessToken,
+  fetchFinanceAccountsFromSheet,
+  fetchTransactionsFromSheet,
+  appendTransactionToSheet,
+  updateTransactionInSheet,
+  deleteTransactionsFromSheet,
+} from './sheetsService.mjs';
 
-const DEFAULT_BOT_TOKEN = '';
-const DEFAULT_SPREADSHEET_ID = '16eWBBZOcFzrpoU66r3Ma3DM5ngX7JqMPtXxasggyS-s';
-const TAB_NAME = 'CHI_TIEU';
+export const DEFAULT_BOT_TOKEN = (typeof process !== 'undefined' && process.env && process.env.TELEGRAM_BOT_TOKEN) || '';
 
 /**
  * Format tiền tệ:
- * Theo quy ước của người dùng, số tiền giản bớt 3 số 0 ở sau (50 là 50, không phải 50.000).
- * Ví dụ: 50 -> "50", 800 -> "800", 2941 -> "2.941"
+ * Theo quy ước của người dùng: số tiền giản bớt 3 số 0 ở sau (50 là 50, không phải 50.000).
+ * Ví dụ: 50 -> "50 đ", 2017 -> "2.017 đ", 4000 -> "4.000 đ"
  */
 export function formatMoneyVND(amount) {
   const num = Math.round(Number(amount || 0));
-  return new Intl.NumberFormat('vi-VN').format(num);
+  return `${new Intl.NumberFormat('vi-VN').format(num)} đ`;
 }
 
 /**
- * Chuyển đổi chuỗi số tiền từ tin nhắn sang số tiền giản bớt 3 số 0 (50 là 50):
- * - Nhập 50 -> 50
- * - Nhập 50k -> 50
- * - Nhập 1.5tr hoặc 1tr5 -> 1500
- * - Nếu lỡ gõ 50000 (đầy đủ 3 số 0) -> tự động giản bớt 3 số 0 thành 50
+ * Chuyển số thành chữ tiếng Việt (cho cột Bằng chữ trong ThuChi)
+ */
+export function numberToWordsVN(num) {
+  const n = Math.abs(Math.round(Number(num || 0)));
+  if (n === 0) return 'Không đồng chẵn';
+
+  const digits = ['không', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín'];
+  const units = ['', 'nghìn', 'triệu', 'tỷ'];
+
+  function readGroup(group, showZeroHundred = false) {
+    const a = Math.floor(group / 100);
+    const b = Math.floor((group % 100) / 10);
+    const c = group % 10;
+    let res = '';
+
+    if (a > 0 || showZeroHundred) {
+      res += `${digits[a]} trăm `;
+    }
+
+    if (b > 1) {
+      res += `${digits[b]} mươi `;
+      if (c === 1) res += 'mốt ';
+      else if (c === 5) res += 'lăm ';
+      else if (c > 0) res += `${digits[c]} `;
+    } else if (b === 1) {
+      res += 'mười ';
+      if (c === 5) res += 'lăm ';
+      else if (c > 0) res += `${digits[c]} `;
+    } else if (c > 0) {
+      if (a > 0 || showZeroHundred) res += 'lẻ ';
+      res += `${digits[c]} `;
+    }
+
+    return res.trim();
+  }
+
+  const groups = [];
+  let temp = n;
+  while (temp > 0) {
+    groups.push(temp % 1000);
+    temp = Math.floor(temp / 1000);
+  }
+
+  let words = '';
+  for (let i = groups.length - 1; i >= 0; i--) {
+    const g = groups[i];
+    if (g > 0) {
+      const showZero = i < groups.length - 1;
+      const readG = readGroup(g, showZero);
+      const unit = units[i];
+      words += `${readG} ${unit} `;
+    }
+  }
+
+  words = words.trim();
+  const capitalized = words.charAt(0).toUpperCase() + words.slice(1);
+  return `${capitalized} đồng chẵn`;
+}
+
+/**
+ * Phân tích chuỗi số tiền từ tin nhắn (theo quy ước giản bớt 3 số 0):
+ * - 50 -> 50
+ * - 50k, 50k -> 50
+ * - 1.5tr, 1tr5 -> 1500
+ * - 50000 (nếu người dùng lỡ tay gõ đầy đủ 3 số 0 đuôi) -> tự động giản bớt thành 50
  */
 export function parseAmount(str) {
   if (!str) return null;
@@ -29,15 +95,15 @@ export function parseAmount(str) {
   const trieuMatch = clean.match(/^([\d.]+)\s*(tr|trieu|triệu|m)$/);
   if (trieuMatch) {
     const val = parseFloat(trieuMatch[1]);
-    if (!isNaN(val)) return Math.round(val * 1000); // 1.5tr = 1500
+    if (!isNaN(val)) return Math.round(val * 1000);
   }
 
   // Khớp dạng 1tr5, 2tr8 -> 1500, 2800
   const trLeMatch = clean.match(/^(\d+)\s*tr\s*(\d+)$/);
   if (trLeMatch) {
-    const tr = parseInt(trLeMatch[1]);
-    const le = parseInt(trLeMatch[2]);
-    const leNormalized = le < 10 ? le * 100 : (le < 100 ? le * 10 : le);
+    const tr = parseInt(trLeMatch[1], 10);
+    const le = parseInt(trLeMatch[2], 10);
+    const leNormalized = le < 10 ? le * 100 : le < 100 ? le * 10 : le;
     return tr * 1000 + leNormalized;
   }
 
@@ -45,43 +111,105 @@ export function parseAmount(str) {
   const nghinMatch = clean.match(/^([\d.]+)\s*(k|nghin|nghìn|ngan|ngàn)$/);
   if (nghinMatch) {
     const val = parseFloat(nghinMatch[1]);
-    if (!isNaN(val)) return val; // 50k = 50
+    if (!isNaN(val)) return Math.round(val);
   }
 
-  // Khớp số thuần: 50 (là 50), nếu người dùng lỡ tay gõ 50000 thì tự động giản bớt 3 số 0 thành 50
+  // Khớp số thuần: 50 (là 50). Nếu gõ >= 10000 và tròn nghìn thì giản bớt 3 số 0
   const rawNum = parseFloat(clean.replace(/\./g, ''));
-  if (!isNaN(rawNum)) {
-    if (rawNum >= 10000) {
-      return Math.round(rawNum / 1000); // 50000 -> 50
+  if (!isNaN(rawNum) && rawNum > 0) {
+    if (rawNum >= 10000 && rawNum % 1000 === 0) {
+      return Math.round(rawNum / 1000);
     }
-    return rawNum; // 50 -> 50
+    return Math.round(rawNum);
   }
 
   return null;
 }
 
 /**
- * Tự động nhận diện tài khoản nguồn
+ * Kiểm tra tài khoản trong giao dịch có khớp với tài khoản trong danh mục ERP hay không
+ * (Đồng bộ chuẩn 100% với hàm isMatchingAccount trong FinanceAccountPage.tsx)
  */
-export function detectAccount(text) {
-  const t = text.toLowerCase();
-  if (t.includes('momo')) return 'Momo';
-  if (t.includes('vcb') || t.includes('vietcombank')) return 'Vietcombank';
-  if (t.includes('tech') || t.includes('tcb')) return 'Techcombank';
-  if (t.includes('tien mat') || t.includes('tiền mặt')) return 'Tiền mặt';
-  if (t.includes('tp') || t.includes('tpbank')) return 'Tp';
-  return 'Tp'; // Mặc định tài khoản phổ biến nhất
+export function isMatchingAccount(txAccount, acc) {
+  if (!txAccount || !acc) return false;
+  const tx = String(txAccount).trim().toLowerCase();
+  const name = String(acc.accountName || '').trim().toLowerCase();
+  const code = acc.code ? String(acc.code).trim().toLowerCase() : '';
+  const num = acc.accountNumber ? String(acc.accountNumber).trim().toLowerCase() : '';
+  const bank = acc.bankName ? String(acc.bankName).trim().toLowerCase() : '';
+  const full = num ? `${name} (${num})` : name;
+
+  return (
+    tx === name ||
+    tx === code ||
+    tx === full ||
+    (num && tx.includes(num)) ||
+    (bank && tx.includes(bank)) ||
+    tx.includes(name) ||
+    name.includes(tx)
+  );
 }
 
 /**
- * Tự động nhận diện hạng mục thu chi dựa trên từ khóa tiếng Việt
+ * Tìm tài khoản phù hợp nhất dựa trên từ khóa trong tin nhắn
+ */
+export function detectAccountFromText(text, accounts = [], defaultAccount = null) {
+  if (!text) return defaultAccount?.accountName || 'tb bank';
+  const t = text.toLowerCase();
+
+  // Nhận diện theo từ khóa phổ biến
+  if (t.includes('momo') || t.includes('ví momo')) {
+    const found = accounts.find((a) => (a.accountName || '').toLowerCase().includes('momo') || (a.code || '').toLowerCase().includes('vi'));
+    if (found) return found.accountName;
+  }
+  if (t.includes('tiền mặt') || t.includes('tien mat') || t.includes('mặt') || t.includes('mat')) {
+    const found = accounts.find((a) => (a.accountName || '').toLowerCase().includes('mặt') || (a.code || '').toLowerCase().includes('tm'));
+    if (found) return found.accountName;
+  }
+  if (t.includes('mb bank') || t.includes('mbbank') || t.includes(' mb ') || t.endsWith(' mb') || t.startsWith('mb ')) {
+    const found = accounts.find((a) => (a.accountName || '').toLowerCase().includes('mb'));
+    if (found) return found.accountName;
+  }
+  if (
+    t.includes('tb bank') ||
+    t.includes('tbbank') ||
+    t.includes('tp bank') ||
+    t.includes('tpbank') ||
+    t.includes('tiên phong') ||
+    t.includes(' tb') ||
+    t.includes(' tp')
+  ) {
+    const found = accounts.find(
+      (a) =>
+        (a.accountName || '').toLowerCase().includes('tb') ||
+        (a.accountName || '').toLowerCase().includes('tp') ||
+        (a.bankName || '').toLowerCase().includes('tp')
+    );
+    if (found) return found.accountName;
+  }
+
+  // Khớp tên bất kỳ trong danh mục tài khoản
+  for (const acc of accounts) {
+    const name = (acc.accountName || '').toLowerCase();
+    const code = (acc.code || '').toLowerCase();
+    const bank = (acc.bankName || '').toLowerCase();
+    if (name && t.includes(name)) return acc.accountName;
+    if (code && t.includes(code)) return acc.accountName;
+    if (bank && t.includes(bank)) return acc.accountName;
+  }
+
+  return defaultAccount?.accountName || 'tb bank';
+}
+
+/**
+ * Tự động nhận diện hạng mục thu chi
  */
 export function detectCategory(text, type = 'Chi') {
   const t = text.toLowerCase();
   if (type === 'Thu') {
-    if (t.includes('luong') || t.includes('lương') || t.includes('thưởng')) return 'Lương';
-    if (t.includes('ban') || t.includes('bán') || t.includes('khach') || t.includes('đơn')) return 'Bán hàng';
-    return 'Thu khác';
+    if (t.includes('luong') || t.includes('lương') || t.includes('thưởng')) return 'Thu nhập từ lương';
+    if (t.includes('ban') || t.includes('bán') || t.includes('khach') || t.includes('đơn')) return 'Doanh thu bán hàng';
+    return 'Thu nhập khác';
   }
 
   if (
@@ -98,11 +226,11 @@ export function detectCategory(text, type = 'Chi') {
     t.includes('xang') || t.includes('xăng') || t.includes('xe') ||
     t.includes('grab') || t.includes('taxi') || t.includes('gui xe') || t.includes('gửi xe')
   ) {
-    return 'Cá nhân';
+    return 'Chi phí đi lại & Vận chuyển';
   }
 
   if (
-    t.includes('dien') || t.includes('điện') || t.includes('nuoc') || t.includes('nước sinh hoạt') ||
+    t.includes('dien') || t.includes('điện') || t.includes('nuoc') ||
     t.includes('wifi') || t.includes('net') || t.includes('nha') || t.includes('nhà') ||
     t.includes('thuoc') || t.includes('thuốc') || t.includes('kham') || t.includes('khám')
   ) {
@@ -113,18 +241,209 @@ export function detectCategory(text, type = 'Chi') {
 }
 
 /**
- * Chuẩn hóa ngày hôm nay dạng DD/MM/YYYY
+ * Lấy ngày và giờ hiện tại theo múi giờ Việt Nam (UTC+7)
  */
-export function getTodayVN() {
-  const d = new Date(Date.now() + 7 * 3600 * 1000); // Giờ Việt Nam (UTC+7)
-  const day = String(d.getUTCDate()).padStart(2, '0');
-  const month = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const year = d.getUTCFullYear();
-  return `${day}/${month}/${year}`;
+export function getVNTime() {
+  const now = new Date(Date.now() + 7 * 3600 * 1000);
+  const day = String(now.getUTCDate()).padStart(2, '0');
+  const month = String(now.getUTCMonth() + 1).padStart(2, '0');
+  const year = now.getUTCFullYear();
+  const hours = String(now.getUTCHours()).padStart(2, '0');
+  const minutes = String(now.getUTCMinutes()).padStart(2, '0');
+
+  return {
+    dateDDMMYYYY: `${day}/${month}/${year}`,
+    timeHHmm: `${hours}:${minutes}`,
+    isoDate: `${year}-${month}-${day}`,
+  };
 }
 
 /**
- * Gửi tin nhắn qua Telegram Bot API
+ * Tính số dư trực tiếp của các tài khoản từ Sheet ERP (ThuChi & TaiKhoan)
+ * Công thức khớp 100% với giao diện web ERP:
+ * currentBalance = initialBalance + matchingInflow - matchingOutflow
+ */
+export async function calculateBalances() {
+  const [accounts, transactions] = await Promise.all([
+    fetchFinanceAccountsFromSheet(),
+    fetchTransactionsFromSheet(),
+  ]);
+
+  const defaultAccount = accounts.find((a) => a.isDefault) || accounts[0] || {
+    accountName: 'tb bank',
+    initialBalance: 2032,
+  };
+
+  const accountBalances = {};
+  let totalBalance = 0;
+
+  for (const acc of accounts) {
+    const matchingInflow = transactions
+      .filter(
+        (t) =>
+          t.status === 'completed' &&
+          ((t.type === 'income' && isMatchingAccount(t.account, acc)) ||
+            (t.type === 'transfer' && isMatchingAccount(t.destinationAccount, acc)))
+      )
+      .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+
+    const matchingOutflow = transactions
+      .filter(
+        (t) =>
+          t.status === 'completed' &&
+          ((t.type === 'expense' && isMatchingAccount(t.account, acc)) ||
+            (t.type === 'transfer' && isMatchingAccount(t.account, acc)))
+      )
+      .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+
+    const initial = Number(acc.initialBalance) || 0;
+    const current = initial + matchingInflow - matchingOutflow;
+
+    accountBalances[acc.accountName] = current;
+    totalBalance += current;
+  }
+
+  return {
+    accounts,
+    defaultAccount,
+    transactions,
+    balances: accountBalances,
+    totalBalance,
+  };
+}
+
+/**
+ * Lấy danh sách giao dịch gần nhất từ Sheet ThuChi
+ */
+export async function getRecentTransactions(limit = 5) {
+  const transactions = await fetchTransactionsFromSheet();
+  const sorted = [...transactions].reverse();
+  return sorted.slice(0, limit);
+}
+
+/**
+ * Lấy báo cáo thu chi tài chính hôm nay và tháng này từ ThuChi
+ */
+export async function getFinancialSummary() {
+  const { transactions, balances, totalBalance } = await calculateBalances();
+  const { dateDDMMYYYY } = getVNTime();
+  const currentMonthYear = dateDDMMYYYY.slice(3); // '11/2026'
+
+  let todayIncome = 0;
+  let todayExpense = 0;
+  let monthIncome = 0;
+  let monthExpense = 0;
+
+  for (const t of transactions) {
+    if (t.status !== 'completed') continue;
+    const tDate = t.transactionDate || '';
+    const amt = Number(t.amount) || 0;
+
+    if (tDate === dateDDMMYYYY) {
+      if (t.type === 'income') todayIncome += amt;
+      else if (t.type === 'expense') todayExpense += amt;
+    }
+
+    if (tDate.endsWith(currentMonthYear)) {
+      if (t.type === 'income') monthIncome += amt;
+      else if (t.type === 'expense') monthExpense += amt;
+    }
+  }
+
+  return {
+    todayIncome,
+    todayExpense,
+    monthIncome,
+    monthExpense,
+    balances,
+    totalBalance,
+    todayStr: dateDDMMYYYY,
+    currentMonthStr: currentMonthYear,
+  };
+}
+
+/**
+ * Tạo mã phiếu mới theo quy chuẩn ERP (PC-2026-xxx, PT-2026-xxx, LC-2026-xxx)
+ */
+export function generateTransactionCode(type = 'expense') {
+  const prefix = type === 'income' ? 'PT' : type === 'transfer' ? 'LC' : 'PC';
+  const year = new Date().getFullYear();
+  const randomSuffix = String(Math.floor(100 + Math.random() * 900));
+  return `${prefix}-${year}-${randomSuffix}`;
+}
+
+/**
+ * Thêm giao dịch thu chi / chuyển khoản mới vào Sheet ERP (ThuChi)
+ */
+export async function addTransactionToERP({
+  type = 'expense', // 'income' | 'expense' | 'transfer'
+  amount,
+  accountName,
+  destinationAccountName = '',
+  category = 'Cá nhân',
+  title = '',
+}) {
+  const { accounts, defaultAccount } = await calculateBalances();
+  const { dateDDMMYYYY, timeHHmm, isoDate } = getVNTime();
+
+  const finalAccount = accountName || defaultAccount.accountName || 'tb bank';
+  const code = generateTransactionCode(type);
+  const id = `tx_${code.toLowerCase().replace(/-/g, '_')}_${Date.now().toString(36)}`;
+  const amountWords = numberToWordsVN(amount);
+
+  const matchedAcc = accounts.find((a) => isMatchingAccount(finalAccount, a));
+  const paymentMethod = matchedAcc?.type === 'cash' ? 'cash' : 'bank_transfer';
+
+  const transaction = {
+    id,
+    code,
+    type,
+    title: title || (type === 'income' ? 'Thu nhập' : type === 'transfer' ? 'Chuyển tiền' : 'Chi tiêu'),
+    amount: Number(amount) || 0,
+    amountInWords: amountWords,
+    transactionDate: dateDDMMYYYY,
+    transactionTime: timeHHmm,
+    category: category || 'Cá nhân',
+    subCategory: '',
+    account: finalAccount,
+    destinationAccount: destinationAccountName || '',
+    paymentMethod,
+    counterpartyType: type === 'income' ? 'customer' : 'vendor',
+    counterpartyName: 'Khách vãng lai',
+    counterpartyPhone: '',
+    counterpartyAddress: '',
+    department: 'Ban Giám Đốc',
+    refProposalCode: '',
+    invoiceNumber: '',
+    reason: title,
+    note: title,
+    attachments: [],
+    status: 'completed',
+    isPinned: false,
+    createdBy: 'Telegram Bot',
+    approvedBy: 'Lê Minh Công',
+    createdAt: isoDate,
+    updatedAt: isoDate,
+  };
+
+  await appendTransactionToSheet(transaction);
+
+  // Tính lại số dư sau khi ghi nhận
+  const updatedData = await calculateBalances();
+  const newAccountBalance = updatedData.balances[finalAccount] ?? 0;
+
+  return {
+    transaction,
+    newAccountBalance,
+    allBalances: updatedData.balances,
+    totalBalance: updatedData.totalBalance,
+    date: dateDDMMYYYY,
+    time: timeHHmm,
+  };
+}
+
+/**
+ * Gửi tin nhắn Telegram
  */
 export async function sendTelegramMessage(chatId, text, options = {}) {
   const token = options.token || process.env.TELEGRAM_BOT_TOKEN || DEFAULT_BOT_TOKEN;
@@ -147,7 +466,7 @@ export async function sendTelegramMessage(chatId, text, options = {}) {
 }
 
 /**
- * Sửa tin nhắn đã gửi (dành cho inline button)
+ * Sửa tin nhắn Telegram (khi click Inline Button)
  */
 export async function editTelegramMessage(chatId, messageId, text, options = {}) {
   const token = options.token || process.env.TELEGRAM_BOT_TOKEN || DEFAULT_BOT_TOKEN;
@@ -171,7 +490,7 @@ export async function editTelegramMessage(chatId, messageId, text, options = {})
 }
 
 /**
- * Trả lời callback query từ Inline Button
+ * Trả lời Callback Query từ nút bấm Telegram
  */
 export async function answerCallbackQuery(callbackQueryId, text = '', showAlert = false, token = DEFAULT_BOT_TOKEN) {
   const url = `https://api.telegram.org/bot${token}/answerCallbackQuery`;
@@ -188,326 +507,18 @@ export async function answerCallbackQuery(callbackQueryId, text = '', showAlert 
 }
 
 /**
- * Đọc tất cả các dòng trong Sheet CHI_TIEU
+ * Tạo block hiển thị bảng số dư ví tài khoản
  */
-export async function getSheetRows(spreadsheetId = DEFAULT_SPREADSHEET_ID) {
-  const token = await getAccessToken();
-  const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${TAB_NAME}!A1:K1500`;
-  const res = await fetch(url, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  const data = await res.json();
-  return data.values || [];
+export function buildBalanceBlock(balances = {}, totalBalance = 0) {
+  const lines = [];
+  for (const [name, bal] of Object.entries(balances)) {
+    lines.push(`• <b>${name}</b>: <code>${formatMoneyVND(bal)}</code>`);
+  }
+  return `💳 <b>SỐ DƯ TÀI KHOẢN HIỆN TẠI:</b>\n${lines.join('\n') || 'Chưa có tài khoản'}\n━━━━━━━━━━━━━━━━━━━━\n💰 <b>TỔNG TÀI SẢN:</b> <b>${formatMoneyVND(totalBalance)}</b>`;
 }
 
 /**
- * Tính toán số dư các tài khoản hiện tại từ toàn bộ lịch sử Sheet
- */
-export async function calculateBalances(spreadsheetId = DEFAULT_SPREADSHEET_ID) {
-  const rows = await getSheetRows(spreadsheetId);
-  if (rows.length <= 1) return {};
-
-  const balances = {};
-  for (let i = 1; i < rows.length; i++) {
-    const row = rows[i];
-    if (!row || !row[0]) continue;
-    const type = row[2]; // Thu / Chi / Chuyển khoản
-    const acc = row[3]; // tai_khoan
-    const amount = parseFloat(String(row[4] || 0).replace(/,/g, '')) || 0;
-    const targetAcc = row[6]; // tai_khoan_nhan
-
-    if (acc) {
-      if (!balances[acc]) balances[acc] = 0;
-      if (type === 'Thu') balances[acc] += amount;
-      else if (type === 'Chi' || type === 'Chuyển khoản') balances[acc] -= amount;
-    }
-
-    if (type === 'Chuyển khoản' && targetAcc) {
-      if (!balances[targetAcc]) balances[targetAcc] = 0;
-      balances[targetAcc] += amount;
-    }
-  }
-
-  return balances;
-}
-
-/**
- * Thêm một khoản thu chi mới vào Sheet CHI_TIEU
- */
-export async function addExpenseToSheet({
-  type = 'Chi',
-  amount,
-  account = 'Tp',
-  category = 'Cá nhân',
-  note = '',
-  targetAccount = '',
-  hashtag = '#tele',
-  spreadsheetId = DEFAULT_SPREADSHEET_ID,
-}) {
-  const token = await getAccessToken();
-  const today = getTodayVN();
-  const id = `ID-${Date.now()}`;
-
-  // Tính số dư ảo trước đó của tài khoản này
-  const balancesBefore = await calculateBalances(spreadsheetId);
-  const currentAccBal = balancesBefore[account] || 0;
-  let newAccBal = currentAccBal;
-  if (type === 'Thu') newAccBal += amount;
-  else if (type === 'Chi' || type === 'Chuyển khoản') newAccBal -= amount;
-
-  let soDuAo = String(newAccBal);
-  if (type === 'Chuyển khoản' && targetAccount) {
-    const targetBal = (balancesBefore[targetAccount] || 0) + amount;
-    soDuAo = `${newAccBal}|${targetBal}`;
-  }
-
-  const rowData = [
-    id,
-    today,
-    type,
-    account,
-    String(amount),
-    category,
-    targetAccount || '',
-    note || '',
-    soDuAo,
-    hashtag,
-    note || '',
-  ];
-
-  const appendUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${TAB_NAME}!A:K:append?valueInputOption=USER_ENTERED`;
-  const res = await fetch(appendUrl, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ values: [rowData] }),
-  });
-
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Google Sheets append error: ${errText}`);
-  }
-
-  return {
-    id,
-    date: today,
-    type,
-    account,
-    amount,
-    category,
-    note,
-    targetAccount,
-    newBalance: newAccBal,
-  };
-}
-
-/**
- * Lấy danh sách giao dịch gần nhất
- */
-export async function getRecentTransactions(limit = 5, spreadsheetId = DEFAULT_SPREADSHEET_ID) {
-  const rows = await getSheetRows(spreadsheetId);
-  if (rows.length <= 1) return [];
-
-  const list = [];
-  for (let i = 1; i < rows.length; i++) {
-    const r = rows[i];
-    if (!r || !r[0]) continue;
-    list.push({
-      sheetRowIndex: i + 1, // Dòng 1-based trong Sheet
-      id: r[0],
-      date: r[1] || '',
-      type: r[2] || 'Chi',
-      account: r[3] || 'Tp',
-      amount: parseFloat(String(r[4] || 0).replace(/,/g, '')) || 0,
-      category: r[5] || '',
-      targetAccount: r[6] || '',
-      note: r[7] || r[10] || '',
-      soDuAo: r[8] || '',
-    });
-  }
-
-  // Đảo ngược để lấy mới nhất trước
-  list.reverse();
-  return list.slice(0, limit);
-}
-
-/**
- * Sửa giao dịch (theo ID hoặc theo STT gần nhất: 1, 2, 3...)
- */
-export async function updateExpenseInSheet(idOrIndex, updates = {}, spreadsheetId = DEFAULT_SPREADSHEET_ID) {
-  const rows = await getSheetRows(spreadsheetId);
-  if (rows.length <= 1) throw new Error('Không có dữ liệu trong Sheet');
-
-  let targetRowIndex = -1;
-  let targetRowData = null;
-
-  // Nếu idOrIndex là số nhỏ (1, 2, 3...) -> hiểu là STT giao dịch gần nhất
-  const numIndex = parseInt(String(idOrIndex).trim());
-  if (!isNaN(numIndex) && numIndex >= 1 && numIndex <= 30 && !String(idOrIndex).startsWith('ID-')) {
-    const recent = await getRecentTransactions(numIndex, spreadsheetId);
-    if (recent.length >= numIndex) {
-      const item = recent[numIndex - 1];
-      targetRowIndex = item.sheetRowIndex;
-      targetRowData = rows[targetRowIndex - 1];
-    }
-  } else {
-    // Tìm theo ID chính xác
-    const searchId = String(idOrIndex).trim();
-    for (let i = 1; i < rows.length; i++) {
-      if (rows[i] && rows[i][0] === searchId) {
-        targetRowIndex = i + 1;
-        targetRowData = rows[i];
-        break;
-      }
-    }
-  }
-
-  if (targetRowIndex === -1 || !targetRowData) {
-    throw new Error(`Không tìm thấy giao dịch với mã hoặc STT: "${idOrIndex}"`);
-  }
-
-  // Cập nhật các trường
-  const updatedRow = [...targetRowData];
-  while (updatedRow.length < 11) updatedRow.push('');
-
-  if (updates.amount !== undefined) updatedRow[4] = String(updates.amount);
-  if (updates.note !== undefined) {
-    updatedRow[7] = updates.note;
-    updatedRow[10] = updates.note;
-  }
-  if (updates.category !== undefined) updatedRow[5] = updates.category;
-  if (updates.account !== undefined) updatedRow[3] = updates.account;
-  if (updates.type !== undefined) updatedRow[2] = updates.type;
-
-  const token = await getAccessToken();
-  const updateUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${TAB_NAME}!A${targetRowIndex}:K${targetRowIndex}?valueInputOption=USER_ENTERED`;
-
-  const res = await fetch(updateUrl, {
-    method: 'PUT',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ values: [updatedRow] }),
-  });
-
-  if (!res.ok) {
-    throw new Error(`Lỗi cập nhật Google Sheet: ${await res.text()}`);
-  }
-
-  return {
-    sheetRowIndex: targetRowIndex,
-    id: updatedRow[0],
-    date: updatedRow[1],
-    type: updatedRow[2],
-    account: updatedRow[3],
-    amount: parseFloat(String(updatedRow[4] || 0).replace(/,/g, '')) || 0,
-    category: updatedRow[5],
-    note: updatedRow[7],
-  };
-}
-
-/**
- * Xóa giao dịch trong Sheet (theo ID hoặc STT)
- */
-export async function deleteExpenseFromSheet(idOrIndex, spreadsheetId = DEFAULT_SPREADSHEET_ID) {
-  const rows = await getSheetRows(spreadsheetId);
-  if (rows.length <= 1) throw new Error('Không có dữ liệu trong Sheet');
-
-  let targetRowIndex = -1;
-  let targetRowData = null;
-
-  const numIndex = parseInt(String(idOrIndex).trim());
-  if (!isNaN(numIndex) && numIndex >= 1 && numIndex <= 30 && !String(idOrIndex).startsWith('ID-')) {
-    const recent = await getRecentTransactions(numIndex, spreadsheetId);
-    if (recent.length >= numIndex) {
-      const item = recent[numIndex - 1];
-      targetRowIndex = item.sheetRowIndex;
-      targetRowData = rows[targetRowIndex - 1];
-    }
-  } else {
-    const searchId = String(idOrIndex).trim();
-    for (let i = 1; i < rows.length; i++) {
-      if (rows[i] && rows[i][0] === searchId) {
-        targetRowIndex = i + 1;
-        targetRowData = rows[i];
-        break;
-      }
-    }
-  }
-
-  if (targetRowIndex === -1 || !targetRowData) {
-    throw new Error(`Không tìm thấy giao dịch với mã hoặc STT: "${idOrIndex}"`);
-  }
-
-  const token = await getAccessToken();
-  // Xóa nội dung dòng đó
-  const clearUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${TAB_NAME}!A${targetRowIndex}:K${targetRowIndex}:clear`;
-  const res = await fetch(clearUrl, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-  });
-
-  if (!res.ok) {
-    throw new Error(`Lỗi xóa trên Google Sheet: ${await res.text()}`);
-  }
-
-  return {
-    deletedId: targetRowData[0],
-    type: targetRowData[2],
-    amount: parseFloat(String(targetRowData[4] || 0).replace(/,/g, '')) || 0,
-    note: targetRowData[7] || targetRowData[10],
-  };
-}
-
-/**
- * Báo cáo tổng thu, tổng chi và số dư
- */
-export async function getFinancialSummary(spreadsheetId = DEFAULT_SPREADSHEET_ID) {
-  const rows = await getSheetRows(spreadsheetId);
-  const todayStr = getTodayVN();
-  const currentMonthStr = todayStr.substring(3); // '11/2026'
-
-  let todayIncome = 0;
-  let todayExpense = 0;
-  let monthIncome = 0;
-  let monthExpense = 0;
-
-  for (let i = 1; i < rows.length; i++) {
-    const r = rows[i];
-    if (!r || !r[0]) continue;
-    const date = String(r[1] || '').trim();
-    const type = r[2];
-    const amount = parseFloat(String(r[4] || 0).replace(/,/g, '')) || 0;
-
-    if (type === 'Thu') {
-      if (date === todayStr) todayIncome += amount;
-      if (date.endsWith(currentMonthStr)) monthIncome += amount;
-    } else if (type === 'Chi') {
-      if (date === todayStr) todayExpense += amount;
-      if (date.endsWith(currentMonthStr)) monthExpense += amount;
-    }
-  }
-
-  const balances = await calculateBalances(spreadsheetId);
-  return {
-    todayIncome,
-    todayExpense,
-    monthIncome,
-    monthExpense,
-    balances,
-    todayStr,
-    currentMonthStr,
-  };
-}
-
-/**
- * Xử lý tin nhắn đến từ Telegram Webhook hoặc Long Polling
+ * Xử lý tin nhắn đến từ người dùng qua Telegram Bot
  */
 export async function processTelegramMessage(message, token = DEFAULT_BOT_TOKEN) {
   const chatId = message.chat?.id;
@@ -519,14 +530,14 @@ export async function processTelegramMessage(message, token = DEFAULT_BOT_TOKEN)
   // 1. LỆNH /START & /HELP
   if (textLower === '/start' || textLower === '/help' || textLower === 'help' || textLower === 'hdsd') {
     const helpMsg = `
-🤖 <b>TRỢ LÝ QUẢN LÝ THU CHI TELEGRAM</b>
+🤖 <b>TRỢ LÝ QUẢN LÝ THU CHI ERP TELEGRAM</b>
 <i>(Quy ước số tiền: Giản bớt 3 số 0. Điền 50 là 50, 800 là 800)</i>
 
 💡 <b>CÁCH THÊM THU CHI NHANH:</b>
-• <code>chi 50 ăn trưa</code> (hoặc <code>cafe 35</code>, <code>đổ xăng 60</code>)
-• <code>chi 250 tiền điện vcb</code> (chỉ định tài khoản)
-• <code>thu 7553 tiền lương</code>
-• <code>chuyen 500 tp sang momo</code>
+• <code>50 ăn</code> (hoặc <code>chi 50 ăn</code>, <code>ăn 50</code>, <code>cafe 35</code>)
+• <code>chi 250 tiền điện momo</code> (chỉ định tài khoản)
+• <code>thu 7553 lương</code> (hoặc <code>7553 lương</code>)
+• <code>chuyen 500 tb bank sang momo</code>
 
 ✏️ <b>CÁCH SỬA & XÓA GIAO DỊCH:</b>
 • <code>/ds</code> hoặc <code>/xem</code>: Xem 5 giao dịch mới nhất kèm nút bấm Sửa/Xóa.
@@ -535,31 +546,19 @@ export async function processTelegramMessage(message, token = DEFAULT_BOT_TOKEN)
 • <code>/xoa 1</code>: Xóa giao dịch gần nhất (#1).
 
 📊 <b>TRA CỨU & BÁO CÁO:</b>
-• <code>/sodu</code> hoặc <code>/vi</code>: Xem số dư các ví tài khoản.
+• <code>/sodu</code> hoặc <code>/vi</code>: Xem số dư các ví tài khoản thực tế trên ERP.
 • <code>/baocao</code> hoặc <code>/thongke</code>: Báo cáo thu chi hôm nay & tháng này.
 `;
     await sendTelegramMessage(chatId, helpMsg, { token });
     return;
   }
 
-  // 2. LỆNH XEM SỐ DƯ: /sodu, /vi, sodu, vi
+  // 2. LỆNH XEM SỐ DƯ: /sodu, /vi, sodu, vi, số dư
   if (textLower === '/sodu' || textLower === '/vi' || textLower === 'sodu' || textLower === 'vi' || textLower === 'số dư') {
-    const balances = await calculateBalances();
-    let total = 0;
-    let detailLines = [];
+    const { balances, totalBalance } = await calculateBalances();
+    const balanceBlock = buildBalanceBlock(balances, totalBalance);
 
-    for (const [acc, bal] of Object.entries(balances)) {
-      total += bal;
-      detailLines.push(`• <b>${acc}</b>: <code>${formatMoneyVND(bal)}</code>`);
-    }
-
-    const msg = `
-💳 <b>SỐ DƯ TÀI KHOẢN HIỆN TẠI:</b>
-${detailLines.join('\n') || 'Chưa có tài khoản nào'}
-━━━━━━━━━━━━━━━━━━━━
-💰 <b>TỔNG TÀI SẢN:</b> <b>${formatMoneyVND(total)}</b>
-`;
-    await sendTelegramMessage(chatId, msg, {
+    await sendTelegramMessage(chatId, balanceBlock, {
       token,
       reply_markup: {
         inline_keyboard: [
@@ -580,7 +579,7 @@ ${detailLines.join('\n') || 'Chưa có tài khoản nào'}
     const monthNet = sum.monthIncome - sum.monthExpense;
 
     const msg = `
-📊 <b>BÁO CÁO TÀI CHÍNH THU CHI</b>
+📊 <b>BÁO CÁO TÀI CHÍNH THU CHI ERP</b>
 
 📅 <b>HÔM NAY (${sum.todayStr}):</b>
 • 🟢 Thu: <code>+${formatMoneyVND(sum.todayIncome)}</code>
@@ -591,6 +590,9 @@ ${detailLines.join('\n') || 'Chưa có tài khoản nào'}
 • 🟢 Tổng thu: <code>+${formatMoneyVND(sum.monthIncome)}</code>
 • 🔴 Tổng chi: <code>-${formatMoneyVND(sum.monthExpense)}</code>
 • 📈 Dư tích lũy: <b>${monthNet >= 0 ? '+' : ''}${formatMoneyVND(monthNet)}</b>
+
+━━━━━━━━━━━━━━━━━━━━
+${buildBalanceBlock(sum.balances, sum.totalBalance)}
 `;
     await sendTelegramMessage(chatId, msg, {
       token,
@@ -610,27 +612,28 @@ ${detailLines.join('\n') || 'Chưa có tài khoản nào'}
   if (textLower === '/ds' || textLower === '/xem' || textLower === 'ds' || textLower === 'xem') {
     const recent = await getRecentTransactions(5);
     if (recent.length === 0) {
-      await sendTelegramMessage(chatId, '📋 Chưa có giao dịch nào được ghi nhận.', { token });
+      await sendTelegramMessage(chatId, '📋 Chưa có giao dịch nào trong Sheet ThuChi.', { token });
       return;
     }
 
-    let textList = `📋 <b>5 GIAO DỊCH MỚI NHẤT:</b>\n\n`;
+    let textList = `📋 <b>5 GIAO DỊCH MỚI NHẤT TRÊN ERP:</b>\n\n`;
     const keyboard = [];
 
     recent.forEach((item, idx) => {
       const stt = idx + 1;
-      const isIncome = item.type === 'Thu';
-      const isTransfer = item.type === 'Chuyển khoản';
+      const isIncome = item.type === 'income' || item.type === 'Thu';
+      const isTransfer = item.type === 'transfer' || item.type === 'Chuyển khoản';
       const sign = isIncome ? '+' : '-';
-      const icon = isIncome ? '🟢' : (isTransfer ? '🔄' : '🔴');
+      const icon = isIncome ? '🟢' : isTransfer ? '🔄' : '🔴';
       const formatted = formatMoneyVND(item.amount);
+      const displayType = isIncome ? 'Thu' : isTransfer ? 'Chuyển khoản' : 'Chi';
 
-      textList += `<b>#${stt}</b> [${item.date}] ${icon} <b>${item.type}</b>: <code>${sign}${formatted}</code>\n`;
-      textList += `   📝 <i>${item.note || 'Không có ghi chú'}</i> | 💳 ${item.account}${isTransfer ? ' ➔ ' + item.targetAccount : ''}\n\n`;
+      textList += `<b>#${stt}</b> [${item.transactionDate}] ${icon} <b>${displayType}</b>: <code>${sign}${formatted}</code>\n`;
+      textList += `   📝 <i>${item.title || item.note || 'Không có ghi chú'}</i> | 💳 ${item.account}${isTransfer ? ' ➔ ' + item.destinationAccount : ''}\n\n`;
 
       keyboard.push([
-        { text: `✏️ Sửa #${stt}`, callback_data: `cb:edit_prompt:${item.id}:${stt}` },
-        { text: `🗑️ Xóa #${stt}`, callback_data: `cb:del:${item.id}:${stt}` },
+        { text: `✏️ Sửa #${stt}`, callback_data: `cb:edit_prompt:${item.code}:${stt}` },
+        { text: `🗑️ Xóa #${stt}`, callback_data: `cb:del:${item.code}:${stt}` },
       ]);
     });
 
@@ -649,13 +652,11 @@ ${detailLines.join('\n') || 'Chưa có tài khoản nào'}
   // 5. LỆNH SỬA GIAO DỊCH: /sua <id_or_stt> [tien <số>] [nd <nội dung>]
   if (textLower.startsWith('/sua') || textLower.startsWith('sua ')) {
     const parts = rawText.split(/\s+/);
-    // Ví dụ: /sua 1 tien 60k
-    // hoặc: /sua 1 nd ăn trưa phở bò
     if (parts.length < 4) {
       const errMsg = `
 ⚠️ <b>CÚ PHÁP SỬA GIAO DỊCH:</b>
 • Sửa số tiền: <code>/sua &lt;STT&gt; tien &lt;số tiền mới&gt;</code>
-  <i>Ví dụ:</i> <code>/sua 1 tien 60k</code>
+  <i>Ví dụ:</i> <code>/sua 1 tien 60</code>
 • Sửa nội dung: <code>/sua &lt;STT&gt; nd &lt;nội dung mới&gt;</code>
   <i>Ví dụ:</i> <code>/sua 1 nd ăn trưa bún bò</code>
 `;
@@ -663,36 +664,56 @@ ${detailLines.join('\n') || 'Chưa có tài khoản nào'}
       return;
     }
 
-    const targetKey = parts[1]; // 1 hoặc ID-xxx
-    const editField = parts[2].toLowerCase(); // 'tien' hoặc 'nd' hoặc 'note'
+    const targetKey = parts[1]; // 1, 2, ... hoặc mã PC-2026-xxx
+    const editField = parts[2].toLowerCase(); // 'tien' hoặc 'nd'
     const editValue = parts.slice(3).join(' ');
 
-    const updates = {};
+    const recent = await getRecentTransactions(10);
+    let targetTx = null;
+
+    const numIndex = parseInt(targetKey, 10);
+    if (!isNaN(numIndex) && numIndex >= 1 && numIndex <= recent.length) {
+      targetTx = recent[numIndex - 1];
+    } else {
+      targetTx = recent.find((t) => t.code.toLowerCase() === targetKey.toLowerCase());
+    }
+
+    if (!targetTx) {
+      await sendTelegramMessage(chatId, `❌ Không tìm thấy giao dịch với STT hoặc mã "${targetKey}". Gõ <code>/ds</code> để xem danh sách.`, { token });
+      return;
+    }
+
     if (editField === 'tien' || editField === 'tiền' || editField === 'amount') {
       const parsed = parseAmount(editValue);
       if (!parsed) {
-        await sendTelegramMessage(chatId, '❌ Số tiền không hợp lệ. Vui lòng nhập ví dụ: <code>60</code>, <code>100</code>, <code>1500</code>', { token });
+        await sendTelegramMessage(chatId, '❌ Số tiền không hợp lệ. Vui lòng nhập số như <code>50</code>, <code>60</code>, <code>1500</code>.', { token });
         return;
       }
-      updates.amount = parsed;
+      targetTx.amount = parsed;
+      targetTx.amountInWords = numberToWordsVN(parsed);
     } else if (editField === 'nd' || editField === 'note' || editField === 'ghichu') {
-      updates.note = editValue;
+      targetTx.title = editValue;
+      targetTx.reason = editValue;
+      targetTx.note = editValue;
     } else {
       await sendTelegramMessage(chatId, '❌ Trường cần sửa không đúng. Vui lòng dùng <code>tien</code> hoặc <code>nd</code>.', { token });
       return;
     }
 
     try {
-      const updated = await updateExpenseInSheet(targetKey, updates);
+      await updateTransactionInSheet(targetTx);
+      const { balances, totalBalance } = await calculateBalances();
+
       const successMsg = `
 ✅ <b>ĐÃ CẬP NHẬT GIAO DỊCH THÀNH CÔNG!</b>
 ━━━━━━━━━━━━━━━━━━━━
-• 🆔 Mã: <code>${updated.id}</code>
-• 📅 Ngày: <b>${updated.date}</b>
-• 📌 Loại: <b>${updated.type}</b>
-• 💸 Số tiền: <b>${formatMoneyVND(updated.amount)}</b>
-• 📝 Ghi chú: <b>${updated.note}</b>
-• 💳 Tài khoản: <b>${updated.account}</b>
+• 🆔 Mã: <code>${targetTx.code}</code>
+• 📅 Ngày: <b>${targetTx.transactionDate}</b>
+• 💸 Số tiền: <b>${formatMoneyVND(targetTx.amount)}</b>
+• 📝 Ghi chú: <b>${targetTx.title}</b>
+• 💳 Tài khoản: <b>${targetTx.account}</b>
+━━━━━━━━━━━━━━━━━━━━
+${buildBalanceBlock(balances, totalBalance)}
 `;
       await sendTelegramMessage(chatId, successMsg, { token });
     } catch (err) {
@@ -710,12 +731,31 @@ ${detailLines.join('\n') || 'Chưa có tài khoản nào'}
     }
 
     const targetKey = parts[1];
+    const recent = await getRecentTransactions(10);
+    let targetTx = null;
+
+    const numIndex = parseInt(targetKey, 10);
+    if (!isNaN(numIndex) && numIndex >= 1 && numIndex <= recent.length) {
+      targetTx = recent[numIndex - 1];
+    } else {
+      targetTx = recent.find((t) => t.code.toLowerCase() === targetKey.toLowerCase());
+    }
+
+    if (!targetTx) {
+      await sendTelegramMessage(chatId, `❌ Không tìm thấy giao dịch "${targetKey}". Gõ <code>/ds</code> để xem.`, { token });
+      return;
+    }
+
     try {
-      const del = await deleteExpenseFromSheet(targetKey);
+      await deleteTransactionsFromSheet([targetTx.code]);
+      const { balances, totalBalance } = await calculateBalances();
+
       const msg = `
 🗑️ <b>ĐÃ XÓA GIAO DỊCH THÀNH CÔNG!</b>
-• Giao dịch: <code>${del.deletedId}</code>
-• Số tiền: <b>${formatMoneyVND(del.amount)}</b> (${del.note})
+• Mã phiếu: <code>${targetTx.code}</code>
+• Số tiền: <b>${formatMoneyVND(targetTx.amount)}</b> (${targetTx.title})
+━━━━━━━━━━━━━━━━━━━━
+${buildBalanceBlock(balances, totalBalance)}
 `;
       await sendTelegramMessage(chatId, msg, { token });
     } catch (err) {
@@ -724,52 +764,56 @@ ${detailLines.join('\n') || 'Chưa có tài khoản nào'}
     return;
   }
 
-  // 7. LỆNH CHUYỂN KHOẢN: /chuyen 500k vcb sang momo (hoặc chuyen 500k từ vcb qua momo)
+  // 7. LỆNH CHUYỂN KHOẢN: chuyen 500 tb bank sang momo (hoặc chuyen 500 tb qua momo)
   if (textLower.startsWith('/chuyen') || textLower.startsWith('chuyen ') || textLower.startsWith('chuyển ')) {
     let clean = rawText.replace(/^\/?(chuyen|chuyển)\s+/i, '');
     const tokens = clean.split(/\s+/);
     const amountVal = parseAmount(tokens[0]);
 
     if (!amountVal) {
-      await sendTelegramMessage(chatId, '⚠️ Cú pháp chuyển tiền: <code>chuyen 500k từ vcb sang momo</code>', { token });
+      await sendTelegramMessage(chatId, '⚠️ Cú pháp chuyển tiền: <code>chuyen 500 tb bank sang momo</code>', { token });
       return;
     }
 
-    let fromAcc = 'Tp';
-    let toAcc = 'Momo';
+    const { accounts, defaultAccount } = await calculateBalances();
+    let fromAcc = defaultAccount.accountName || 'tb bank';
+    let toAcc = 'momo';
 
     if (clean.includes('sang') || clean.includes('qua') || clean.includes('đến') || clean.includes('->')) {
       const splitPair = clean.split(/sang|qua|đến|->/i);
-      fromAcc = detectAccount(splitPair[0]);
-      toAcc = detectAccount(splitPair[1]);
+      fromAcc = detectAccountFromText(splitPair[0], accounts, defaultAccount);
+      toAcc = detectAccountFromText(splitPair[1], accounts, defaultAccount);
     }
 
     try {
-      const res = await addExpenseToSheet({
-        type: 'Chuyển khoản',
+      const res = await addTransactionToERP({
+        type: 'transfer',
         amount: amountVal,
-        account: fromAcc,
-        targetAccount: toAcc,
-        category: 'Chuyển tiền',
-        note: `Chuyển từ ${fromAcc} sang ${toAcc}`,
+        accountName: fromAcc,
+        destinationAccountName: toAcc,
+        category: 'Chuyển tiền nội bộ',
+        title: `Chuyển tiền ${fromAcc} ➔ ${toAcc}`,
       });
 
       const msg = `
-🔄 <b>GHI NHẬN CHUYỂN KHOẢN THÀNH CÔNG!</b>
+🔄 <b>GHI NHẬN CHUYỂN TIỀN THÀNH CÔNG!</b>
 ━━━━━━━━━━━━━━━━━━━━
 • 💸 Số tiền: <b>${formatMoneyVND(amountVal)}</b>
 • 📤 Từ ví: <b>${fromAcc}</b>
 • 📥 Đến ví: <b>${toAcc}</b>
-• 📅 Ngày: <b>${res.date}</b>
-• 💰 Số dư ví ${fromAcc}: <b>${formatMoneyVND(res.newBalance)}</b>
+• 📅 Ngày: <b>${res.date}</b> lúc ${res.time}
+• 💰 Số dư ví ${fromAcc}: <b>${formatMoneyVND(res.allBalances[fromAcc] || 0)}</b>
+• 💰 Số dư ví ${toAcc}: <b>${formatMoneyVND(res.allBalances[toAcc] || 0)}</b>
+━━━━━━━━━━━━━━━━━━━━
+${buildBalanceBlock(res.allBalances, res.totalBalance)}
 `;
       await sendTelegramMessage(chatId, msg, {
         token,
         reply_markup: {
           inline_keyboard: [
             [
-              { text: '✏️ Sửa số tiền', callback_data: `cb:edit_prompt:${res.id}:1` },
-              { text: '🗑️ Xóa giao dịch này', callback_data: `cb:del:${res.id}:1` },
+              { text: '✏️ Sửa số tiền', callback_data: `cb:edit_prompt:${res.transaction.code}:1` },
+              { text: '🗑️ Xóa giao dịch này', callback_data: `cb:del:${res.transaction.code}:1` },
             ],
           ],
         },
@@ -781,96 +825,106 @@ ${detailLines.join('\n') || 'Chưa có tài khoản nào'}
   }
 
   // 8. TỰ ĐỘNG NHẬN DIỆN THU / CHI TỰ NHIÊN:
-  // Ví dụ:
-  // "chi 50k ăn trưa"
-  // "thu 15tr tiền lương"
-  // "cafe 35k"
-  // "đổ xăng 70k"
+  // Hỗ trợ đầy đủ:
+  // - "50 ăn"
+  // - "ăn 50"
+  // - "chi 50 ăn"
+  // - "thu 7553 lương"
+  // - "7553 lương"
+  // - "cafe 35"
+  // - "đổ xăng 60 momo"
   let txType = null;
   let remainingText = rawText;
 
   if (/^\/?chi\b/i.test(remainingText)) {
-    txType = 'Chi';
+    txType = 'expense';
     remainingText = remainingText.replace(/^\/?chi\s+/i, '');
   } else if (/^\/?thu\b/i.test(remainingText)) {
-    txType = 'Thu';
+    txType = 'income';
     remainingText = remainingText.replace(/^\/?thu\s+/i, '');
   } else {
-    // Nhận diện từ khóa chi tiêu quen thuộc
-    const expenseKeywords = ['cafe', 'cà phê', 'ăn', 'cơm', 'phở', 'bún', 'xăng', 'mua', 'đổ xăng', 'gửi xe', 'siêu thị'];
-    for (const kw of expenseKeywords) {
-      if (textLower.includes(kw)) {
-        txType = 'Chi';
+    // Nhận diện từ khóa thu nhập quen thuộc
+    const incomeKeywords = ['lương', 'luong', 'thưởng', 'thuong', 'bán hàng', 'ban hang', 'thu '];
+    for (const ikw of incomeKeywords) {
+      if (textLower.includes(ikw)) {
+        txType = 'income';
         break;
       }
+    }
+
+    if (!txType) {
+      // Mặc định cho ghi chép sinh hoạt là chi tiêu
+      txType = 'expense';
     }
   }
 
-  if (txType) {
-    // Tìm cụm số tiền trong chuỗi
-    // Các dạng: 50k, 1.5tr, 50.000, 50000, 35
-    const words = remainingText.split(/\s+/);
-    let foundAmount = null;
-    let amountIndex = -1;
+  // Tìm số tiền trong câu
+  const words = remainingText.split(/\s+/);
+  let foundAmount = null;
+  let amountIndex = -1;
 
-    for (let i = 0; i < words.length; i++) {
-      const testVal = parseAmount(words[i]);
-      if (testVal !== null && testVal > 0) {
-        foundAmount = testVal;
-        amountIndex = i;
-        break;
-      }
+  for (let i = 0; i < words.length; i++) {
+    const testVal = parseAmount(words[i]);
+    if (testVal !== null && testVal > 0) {
+      foundAmount = testVal;
+      amountIndex = i;
+      break;
     }
+  }
 
-    if (foundAmount) {
-      // Bỏ từ số tiền ra khỏi ghi chú
-      const noteWords = words.filter((_, idx) => idx !== amountIndex);
-      const note = noteWords.join(' ').trim() || (txType === 'Chi' ? 'Chi tiêu' : 'Thu nhập');
-      const account = detectAccount(rawText);
-      const category = detectCategory(note, txType);
+  if (foundAmount !== null) {
+    const noteWords = words.filter((_, idx) => idx !== amountIndex);
+    const note = noteWords.join(' ').trim() || (txType === 'income' ? 'Thu nhập' : 'Chi tiêu');
 
-      try {
-        const res = await addExpenseToSheet({
-          type: txType,
-          amount: foundAmount,
-          account,
-          category,
-          note,
-        });
+    const { accounts, defaultAccount } = await calculateBalances();
+    const account = detectAccountFromText(rawText, accounts, defaultAccount);
+    const category = detectCategory(note, txType === 'income' ? 'Thu' : 'Chi');
 
-        const icon = txType === 'Thu' ? '🟢' : '🔴';
-        const sign = txType === 'Thu' ? '+' : '-';
+    try {
+      const res = await addTransactionToERP({
+        type: txType,
+        amount: foundAmount,
+        accountName: account,
+        category,
+        title: note,
+      });
 
-        const msg = `
-${icon} <b>GHI NHẬN ${txType.toUpperCase()} THÀNH CÔNG!</b>
+      const icon = txType === 'income' ? '🟢' : '🔴';
+      const sign = txType === 'income' ? '+' : '-';
+      const displayTypeName = txType === 'income' ? 'THU' : 'CHI';
+
+      const msg = `
+${icon} <b>GHI NHẬN ${displayTypeName} THÀNH CÔNG!</b>
 ━━━━━━━━━━━━━━━━━━━━
 • 💸 Số tiền: <b>${sign}${formatMoneyVND(foundAmount)}</b>
 • 📝 Nội dung: <b>${note}</b>
 • 🏷️ Hạng mục: <b>${category}</b>
 • 💳 Tài khoản: <b>${account}</b>
-• 📅 Ngày: <b>${res.date}</b>
-• 💰 Số dư ví ${account}: <b>${formatMoneyVND(res.newBalance)}</b>
+• 📅 Ngày: <b>${res.date}</b> lúc ${res.time}
+• 💰 Số dư ví ${account}: <b>${formatMoneyVND(res.newAccountBalance)}</b>
+━━━━━━━━━━━━━━━━━━━━
+${buildBalanceBlock(res.allBalances, res.totalBalance)}
 `;
-        await sendTelegramMessage(chatId, msg, {
-          token,
-          reply_markup: {
-            inline_keyboard: [
-              [
-                { text: '✏️ Sửa số tiền', callback_data: `cb:edit_prompt:${res.id}:1` },
-                { text: '📝 Sửa ghi chú', callback_data: `cb:edit_note:${res.id}:1` },
-              ],
-              [
-                { text: '🗑️ Xóa giao dịch này', callback_data: `cb:del:${res.id}:1` },
-                { text: '💳 Xem số dư', callback_data: 'cb:balance' },
-              ],
+
+      await sendTelegramMessage(chatId, msg, {
+        token,
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: '✏️ Sửa số tiền', callback_data: `cb:edit_prompt:${res.transaction.code}:1` },
+              { text: '📝 Sửa ghi chú', callback_data: `cb:edit_note:${res.transaction.code}:1` },
             ],
-          },
-        });
-        return;
-      } catch (err) {
-        await sendTelegramMessage(chatId, `❌ Lỗi khi ghi Google Sheet: ${err.message}`, { token });
-        return;
-      }
+            [
+              { text: '🗑️ Xóa giao dịch này', callback_data: `cb:del:${res.transaction.code}:1` },
+              { text: '💳 Xem số dư', callback_data: 'cb:balance' },
+            ],
+          ],
+        },
+      });
+      return;
+    } catch (err) {
+      await sendTelegramMessage(chatId, `❌ Lỗi khi ghi Google Sheet ERP: ${err.message}`, { token });
+      return;
     }
   }
 
@@ -879,16 +933,17 @@ ${icon} <b>GHI NHẬN ${txType.toUpperCase()} THÀNH CÔNG!</b>
 ❓ Tôi chưa hiểu yêu cầu: "<i>${rawText}</i>"
 
 👉 <b>Ví dụ nhập nhanh:</b>
-• <code>chi 50k ăn trưa</code>
-• <code>thu 15tr tiền lương</code>
-• <code>cafe 35k</code>
+• <code>50 ăn</code> hoặc <code>chi 50 ăn</code>
+• <code>thu 7553 lương</code>
+• <code>cafe 35</code>
+• <code>chuyen 500 tb bank sang momo</code>
 • Gõ <code>/help</code> để xem tất cả lệnh.
 `;
   await sendTelegramMessage(chatId, unknownMsg, { token });
 }
 
 /**
- * Xử lý khi người dùng nhấn nút Inline Keyboard trên Telegram
+ * Xử lý khi người dùng bấm nút Inline Keyboard trên Telegram
  */
 export async function processTelegramCallbackQuery(callbackQuery, token = DEFAULT_BOT_TOKEN) {
   const queryId = callbackQuery.id;
@@ -902,20 +957,9 @@ export async function processTelegramCallbackQuery(callbackQuery, token = DEFAUL
   // cb:balance -> Xem số dư
   if (data === 'cb:balance') {
     await answerCallbackQuery(queryId, 'Đang tải số dư...', false, token);
-    const balances = await calculateBalances();
-    let total = 0;
-    let detailLines = [];
-    for (const [acc, bal] of Object.entries(balances)) {
-      total += bal;
-      detailLines.push(`• <b>${acc}</b>: <code>${formatMoneyVND(bal)}</code>`);
-    }
-    const msg = `
-💳 <b>SỐ DƯ TÀI KHOẢN HIỆN TẠI:</b>
-${detailLines.join('\n') || 'Chưa có tài khoản nào'}
-━━━━━━━━━━━━━━━━━━━━
-💰 <b>TỔNG TÀI SẢN:</b> <b>${formatMoneyVND(total)}</b>
-`;
-    await sendTelegramMessage(chatId, msg, { token });
+    const { balances, totalBalance } = await calculateBalances();
+    const balanceBlock = buildBalanceBlock(balances, totalBalance);
+    await sendTelegramMessage(chatId, balanceBlock, { token });
     return;
   }
 
@@ -926,7 +970,7 @@ ${detailLines.join('\n') || 'Chưa có tài khoản nào'}
     const todayNet = sum.todayIncome - sum.todayExpense;
     const monthNet = sum.monthIncome - sum.monthExpense;
     const msg = `
-📊 <b>BÁO CÁO TÀI CHÍNH THU CHI</b>
+📊 <b>BÁO CÁO TÀI CHÍNH THU CHI ERP</b>
 
 📅 <b>HÔM NAY (${sum.todayStr}):</b>
 • 🟢 Thu: <code>+${formatMoneyVND(sum.todayIncome)}</code>
@@ -937,6 +981,8 @@ ${detailLines.join('\n') || 'Chưa có tài khoản nào'}
 • 🟢 Tổng thu: <code>+${formatMoneyVND(sum.monthIncome)}</code>
 • 🔴 Tổng chi: <code>-${formatMoneyVND(sum.monthExpense)}</code>
 • 📈 Dư tích lũy: <b>${monthNet >= 0 ? '+' : ''}${formatMoneyVND(monthNet)}</b>
+━━━━━━━━━━━━━━━━━━━━
+${buildBalanceBlock(sum.balances, sum.totalBalance)}
 `;
     await sendTelegramMessage(chatId, msg, { token });
     return;
@@ -949,13 +995,14 @@ ${detailLines.join('\n') || 'Chưa có tài khoản nào'}
     return;
   }
 
-  // cb:del:<id>:<stt> -> Xóa giao dịch
+  // cb:del:<code>:<stt> -> Xóa giao dịch
   if (data.startsWith('cb:del:')) {
-    const [, , targetId, stt] = data.split(':');
+    const [, , targetCode, stt] = data.split(':');
     try {
       await answerCallbackQuery(queryId, 'Đang xóa giao dịch...', false, token);
-      const del = await deleteExpenseFromSheet(targetId);
-      const updateMsg = `🗑️ <b>ĐÃ XÓA GIAO DỊCH #${stt || '1'}:</b>\n• Số tiền: <b>${formatMoneyVND(del.amount)}</b> (${del.note})`;
+      await deleteTransactionsFromSheet([targetCode]);
+      const { balances, totalBalance } = await calculateBalances();
+      const updateMsg = `🗑️ <b>ĐÃ XÓA GIAO DỊCH #${stt || '1'} (Mã: <code>${targetCode}</code>) THÀNH CÔNG!</b>\n━━━━━━━━━━━━━━━━━━━━\n${buildBalanceBlock(balances, totalBalance)}`;
       await editTelegramMessage(chatId, messageId, updateMsg, { token });
     } catch (err) {
       await answerCallbackQuery(queryId, `Lỗi: ${err.message}`, true, token);
@@ -963,20 +1010,20 @@ ${detailLines.join('\n') || 'Chưa có tài khoản nào'}
     return;
   }
 
-  // cb:edit_prompt:<id>:<stt> -> Hướng dẫn sửa số tiền
+  // cb:edit_prompt:<code>:<stt> -> Hướng dẫn sửa số tiền
   if (data.startsWith('cb:edit_prompt:')) {
-    const [, , targetId, stt] = data.split(':');
+    const [, , targetCode, stt] = data.split(':');
     await answerCallbackQuery(queryId, `Sửa số tiền cho #${stt}`, false, token);
-    const prompt = `✏️ <b>Để sửa số tiền cho giao dịch #${stt}:</b>\n\nHãy nhắn tin theo cú pháp:\n<code>/sua ${stt} tien &lt;số tiền mới&gt;</code>\n\n<i>Ví dụ:</i> <code>/sua ${stt} tien 80</code>`;
+    const prompt = `✏️ <b>Để sửa số tiền cho giao dịch #${stt} (Mã <code>${targetCode}</code>):</b>\n\nHãy nhắn tin theo cú pháp:\n<code>/sua ${stt} tien &lt;số tiền mới&gt;</code>\n\n<i>Ví dụ:</i> <code>/sua ${stt} tien 80</code>`;
     await sendTelegramMessage(chatId, prompt, { token });
     return;
   }
 
-  // cb:edit_note:<id>:<stt> -> Hướng dẫn sửa ghi chú
+  // cb:edit_note:<code>:<stt> -> Hướng dẫn sửa ghi chú
   if (data.startsWith('cb:edit_note:')) {
-    const [, , targetId, stt] = data.split(':');
+    const [, , targetCode, stt] = data.split(':');
     await answerCallbackQuery(queryId, `Sửa ghi chú cho #${stt}`, false, token);
-    const prompt = `📝 <b>Để sửa nội dung ghi chú cho giao dịch #${stt}:</b>\n\nHãy nhắn tin theo cú pháp:\n<code>/sua ${stt} nd &lt;nội dung mới&gt;</code>\n\n<i>Ví dụ:</i> <code>/sua ${stt} nd ăn trưa bún chả</code>`;
+    const prompt = `📝 <b>Để sửa nội dung ghi chú cho giao dịch #${stt} (Mã <code>${targetCode}</code>):</b>\n\nHãy nhắn tin theo cú pháp:\n<code>/sua ${stt} nd &lt;nội dung mới&gt;</code>\n\n<i>Ví dụ:</i> <code>/sua ${stt} nd ăn trưa bún chả</code>`;
     await sendTelegramMessage(chatId, prompt, { token });
     return;
   }
@@ -985,7 +1032,7 @@ ${detailLines.join('\n') || 'Chưa có tài khoản nào'}
 }
 
 /**
- * Xử lý webhook update chung (nhận từ Cloudflare Worker hoặc Express)
+ * Entry point tiếp nhận webhook update từ Cloudflare Worker hoặc Express
  */
 export async function handleTelegramWebhook(update, token = DEFAULT_BOT_TOKEN) {
   if (!update) return;

@@ -1,10 +1,5 @@
 import React, { useState } from 'react';
 import {
-  X,
-  ChevronLeft,
-  ChevronRight,
-  SquarePen,
-  Trash2,
   KeyRound,
   Eye,
   EyeOff,
@@ -14,12 +9,8 @@ import {
   Star,
   ShieldCheck,
   Tag,
-  PanelRightClose,
-  PanelRight,
-  PanelRightOpen,
-  Maximize2,
-  Minimize2,
 } from 'lucide-react';
+import { DetailDrawerShell } from '../common/DetailDrawerShell';
 import { PasswordItem } from '../../types/password';
 import { PASSWORD_CATEGORIES } from '../../data/passwords';
 import { formatDate } from '../../utils/dateUtils';
@@ -36,8 +27,6 @@ interface PasswordDetailDrawerProps {
   onToggleFavorite: (id: string) => void;
 }
 
-type DrawerWidthMode = 'narrow' | 'normal' | 'wide' | 'fullscreen';
-
 export const PasswordDetailDrawer: React.FC<PasswordDetailDrawerProps> = ({
   item,
   currentIndex,
@@ -49,33 +38,9 @@ export const PasswordDetailDrawer: React.FC<PasswordDetailDrawerProps> = ({
   onDelete,
   onToggleFavorite,
 }) => {
-  const [widthMode, setWidthMode] = useState<DrawerWidthMode>('normal');
-  const [prevWidthMode, setPrevWidthMode] = useState<DrawerWidthMode>('normal');
   const [showPassword, setShowPassword] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
-
-  const toggleFullscreen = () => {
-    if (widthMode === 'fullscreen') {
-      setWidthMode(prevWidthMode);
-    } else {
-      setPrevWidthMode(widthMode);
-      setWidthMode('fullscreen');
-    }
-  };
-
-  const getDrawerWidthStyle = () => {
-    switch (widthMode) {
-      case 'narrow':
-        return 'min(480px, 100vw)';
-      case 'wide':
-        return 'min(980px, 100vw)';
-      case 'fullscreen':
-        return '100vw';
-      case 'normal':
-      default:
-        return 'min(640px, 100vw)';
-    }
-  };
+  const [copiedAll, setCopiedAll] = useState(false);
 
   const handleCopy = (text: string, fieldName: string) => {
     if (!text) return;
@@ -84,161 +49,50 @@ export const PasswordDetailDrawer: React.FC<PasswordDetailDrawerProps> = ({
     setTimeout(() => setCopiedField(null), 2000);
   };
 
+  const handleCopyAll = () => {
+    const text = `TÀI KHOẢN: ${item.title} (${item.code})
+Tên đăng nhập: ${item.username || '—'}
+URL: ${item.url || '—'}
+Ghi chú: ${item.note || '—'}`;
+    navigator.clipboard.writeText(text);
+    setCopiedAll(true);
+    setTimeout(() => setCopiedAll(false), 2000);
+  };
+
   const categoryInfo = PASSWORD_CATEGORIES.find((c) => c.id === item.category);
 
   return (
-    <>
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm animate-in fade-in-0 duration-200"
-        onClick={onClose}
-      />
-
-      {/* Main Drawer Container */}
-      <div
-        className="fixed inset-y-0 right-0 z-50 flex flex-col bg-card border-l border-border shadow-2xl transition-[width] duration-300 ease-in-out"
-        style={{
-          width: getDrawerWidthStyle(),
-          maxWidth: '100vw',
-        }}
-      >
-          {/* Header */}
-          <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-muted/40">
-            <div className="flex items-center gap-2">
-              <div className="p-2 rounded-xl bg-primary/10 text-primary">
-                <KeyRound className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs font-bold text-primary">{item.code}</span>
-                  <span className="text-xs text-muted-foreground">
-                    ({currentIndex + 1}/{totalCount})
-                  </span>
-                </div>
-                <h2 className="text-sm font-bold text-foreground leading-tight truncate max-w-[200px] sm:max-w-xs">
-                  {item.title}
-                </h2>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1">
-              {/* Prev / Next */}
-              <div className="flex items-center border border-border rounded-lg bg-background p-0.5 mr-1">
-                <button
-                  type="button"
-                  title="Trước đó"
-                  disabled={currentIndex <= 0}
-                  onClick={onPrev}
-                  className="p-1 rounded text-muted-foreground hover:text-foreground disabled:opacity-30"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  title="Tiếp theo"
-                  disabled={currentIndex >= totalCount - 1}
-                  onClick={onNext}
-                  className="p-1 rounded text-muted-foreground hover:text-foreground disabled:opacity-30"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Width Controls */}
-              <div className="hidden md:flex items-center border border-border rounded-lg bg-background p-0.5 mr-1">
-                <button
-                  type="button"
-                  title="Gọn"
-                  onClick={() => setWidthMode('narrow')}
-                  className={`p-1 rounded text-xs transition-colors ${
-                    widthMode === 'narrow' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  <PanelRightClose className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  title="Vừa"
-                  onClick={() => setWidthMode('normal')}
-                  className={`p-1 rounded text-xs transition-colors ${
-                    widthMode === 'normal' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  <PanelRight className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  title="Rộng"
-                  onClick={() => setWidthMode('wide')}
-                  className={`p-1 rounded text-xs transition-colors ${
-                    widthMode === 'wide' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  <PanelRightOpen className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  title={widthMode === 'fullscreen' ? 'Thu nhỏ' : 'Toàn màn hình'}
-                  onClick={toggleFullscreen}
-                  className={`p-1 rounded text-xs transition-colors ${
-                    widthMode === 'fullscreen' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {widthMode === 'fullscreen' ? (
-                    <Minimize2 className="w-3.5 h-3.5" />
-                  ) : (
-                    <Maximize2 className="w-3.5 h-3.5" />
-                  )}
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => onToggleFavorite(item.id)}
-                className={`p-1.5 rounded-lg border transition-colors ${
-                  item.isFavorite
-                    ? 'border-amber-500/30 bg-amber-500/10 text-amber-500'
-                    : 'border-border text-muted-foreground hover:text-foreground'
-                }`}
-                title="Yêu thích"
-              >
-                <Star className={`w-4 h-4 ${item.isFavorite ? 'fill-amber-500' : ''}`} />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onEdit(item)}
-                className="p-1.5 rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted"
-                title="Chỉnh sửa"
-              >
-                <SquarePen className="w-4 h-4" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (confirm(`Bạn có chắc chắn muốn xóa tài khoản "${item.title}"?`)) {
-                    onDelete(item.id);
-                  }
-                }}
-                className="p-1.5 rounded-lg border border-border text-rose-500 hover:bg-rose-500/10"
-                title="Xóa"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-
-              <button
-                type="button"
-                onClick={onClose}
-                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-
-          {/* Drawer Body */}
-          <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-5 custom-scrollbar">
+    <DetailDrawerShell
+      ariaLabel={`Chi tiết tài khoản ${item.title}`}
+      icon={<KeyRound className="w-5 h-5" />}
+      title="Chi tiết Tài khoản"
+      subtitle={`${item.code} • ${item.title}`}
+      headerBadges={
+        <button
+          type="button"
+          onClick={() => onToggleFavorite(item.id)}
+          className={`p-1 rounded-lg transition-colors cursor-pointer ${
+            item.isFavorite
+              ? 'text-amber-500 bg-amber-500/10'
+              : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+          }`}
+          title="Yêu thích"
+        >
+          <Star className={`w-3.5 h-3.5 ${item.isFavorite ? 'fill-amber-500' : ''}`} />
+        </button>
+      }
+      currentIndex={currentIndex}
+      totalCount={totalCount}
+      onPrev={onPrev}
+      onNext={onNext}
+      onClose={onClose}
+      onCopy={handleCopyAll}
+      copied={copiedAll}
+      onEdit={() => onEdit(item)}
+      onDelete={() => onDelete(item.id)}
+      deleteConfirmMessage={`Bạn có chắc chắn muốn xóa tài khoản "${item.title}"?`}
+      bodyClassName="flex-1 overflow-y-auto p-4 md:p-6 space-y-5 custom-scrollbar"
+    >
             {/* Top Overview Card */}
             <div className="bg-muted/40 p-4 rounded-2xl border border-border space-y-3">
               <div className="flex items-center justify-between">
@@ -415,28 +269,6 @@ export const PasswordDetailDrawer: React.FC<PasswordDetailDrawerProps> = ({
                 <span className="font-semibold text-foreground">{item.updatedAt ? formatDate(item.updatedAt) : '—'}</span>
               </div>
             </div>
-          </div>
-
-          {/* Footer */}
-          <div className="flex items-center justify-between px-4 py-3 border-t border-border bg-muted/40">
-            <button
-              type="button"
-              onClick={() => onEdit(item)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-semibold shadow-xs transition-all active:scale-95"
-            >
-              <SquarePen className="w-4 h-4" />
-              <span>Chỉnh sửa tài khoản</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-border text-xs font-semibold text-foreground hover:bg-muted"
-            >
-              Đóng
-            </button>
-          </div>
-      </div>
-    </>
+    </DetailDrawerShell>
   );
 };

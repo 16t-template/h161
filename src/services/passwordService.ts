@@ -1,4 +1,4 @@
-import { PasswordItem, PasswordVaultSettings, ExtensionSyncPayload } from '../types/password';
+import { PasswordItem, PasswordVaultSettings } from '../types/password';
 import { INITIAL_PASSWORDS } from '../data/passwords';
 
 const PASSWORDS_STORAGE_KEY = 'erp_passwords_data';
@@ -194,37 +194,5 @@ export const passwordService = {
       console.warn('Delete password from sheet failed:', e);
       return false;
     }
-  },
-
-  generateExtensionSyncPayload(): ExtensionSyncPayload {
-    const items = this.getInitialPasswords();
-    return {
-      version: '1.0.0',
-      exportedAt: new Date().toISOString(),
-      vaultName: 'H161 ERP Password Vault',
-      itemCount: items.length,
-      items,
-    };
-  },
-
-  importFromExtensionPayload(payload: ExtensionSyncPayload): PasswordItem[] {
-    if (!payload || !Array.isArray(payload.items)) {
-      throw new Error('Định dạng dữ liệu không hợp lệ!');
-    }
-    const current = this.getInitialPasswords();
-    const currentMap = new Map(current.map((item) => [item.id, item]));
-
-    payload.items.forEach((item) => {
-      if (item && item.id) {
-        currentMap.set(item.id, {
-          ...item,
-          securityScore: item.securityScore || calculatePasswordScore(item.password),
-        });
-      }
-    });
-
-    const merged = Array.from(currentMap.values());
-    this.saveAllToSheet(merged);
-    return merged;
   },
 };
