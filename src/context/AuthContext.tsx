@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { getSafeAvatarUrl } from '../utils/avatarUtils';
 
 
@@ -68,10 +68,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
+  // Latest user, read through a ref so verifySessionWithDSNV keeps a stable identity.
+  // (Depending on currentUser made the init effect below re-run after every
+  // verification, calling /verify-session in an endless loop and exhausting the
+  // Google Sheets and Cloudflare quotas.)
+  const currentUserRef = useRef<AuthUser | null>(currentUser);
+  currentUserRef.current = currentUser;
+
   // Strict verification against Google Sheet / DSNV
   const verifySessionWithDSNV = useCallback(
     async (candidateUser?: AuthUser | null): Promise<boolean> => {
-      const userToVerify = candidateUser || currentUser;
+      const userToVerify = candidateUser || currentUserRef.current;
       if (!userToVerify || (!userToVerify.username && !userToVerify.code && !userToVerify.email && !userToVerify.id && !userToVerify.name)) {
         logout();
         return false;
@@ -144,7 +151,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return true;
       }
     },
-    [currentUser, logout]
+    [logout]
   );
 
   // App initialization: check storage and verify against DSNV
