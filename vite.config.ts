@@ -7,6 +7,8 @@ function sheetsApiPlugin(): Plugin {
   return {
     name: 'vite-plugin-google-sheets-api',
     configureServer(server) {
+      // Secrets for the local API (e.g. TELEGRAM_BOT_TOKEN) live in .env.local, never in git.
+      Object.assign(process.env, loadEnv(server.config.mode, process.cwd(), 'TELEGRAM_'));
       server.middlewares.use(async (req, res, next) => {
         if (!req.url?.startsWith('/api')) {
           return next();
@@ -76,6 +78,13 @@ function browserExtensionPlugin(outDir: string, apiBase: string): Plugin {
     apply: 'build',
     closeBundle() {
       cpSync(resolve(__dirname, 'extension/background.js'), resolve(outDir, 'background.js'));
+      // Google service-account key for the extension: kept out of git, loaded by background.js.
+      const extensionSecrets = resolve(__dirname, 'extension/secrets.local.js');
+      if (existsSync(extensionSecrets)) {
+        cpSync(extensionSecrets, resolve(outDir, 'secrets.local.js'));
+      } else {
+        console.warn('[extension] Thieu extension/secrets.local.js: tinh nang ghi Google Sheet cua extension se khong chay.');
+      }
       // Web-only PWA files are not used inside the extension.
       for (const f of ['sw.js', 'site.webmanifest']) {
         const p = resolve(outDir, f);
