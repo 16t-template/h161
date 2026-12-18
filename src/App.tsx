@@ -1,32 +1,10 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import { SettingsProvider } from './context/SettingsContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { MainLayout } from './components/layout/MainLayout';
 import { DashboardHome } from './components/dashboard/DashboardHome';
-import { FinancePage } from './components/finance/FinancePage';
-import { CostProposalPage } from './components/finance/CostProposalPage';
-import { CashTransactionPage } from './components/finance/CashTransactionPage';
-import { FinanceCategoryPage } from './components/finance/categories/FinanceCategoryPage';
-import { FinanceAccountPage } from './components/finance/accounts/FinanceAccountPage';
-import { CounterpartyPage } from './components/finance/counterparties/CounterpartyPage';
-import { ApprovalThresholdPage } from './components/finance/thresholds/ApprovalThresholdPage';
-import { SystemPage } from './components/system/SystemPage';
-import { EmployeePage } from './components/employee/EmployeePage';
-import { NotePage } from './components/notes/NotePage';
-import { LearningPage } from './components/learning/LearningPage';
-import { GenealogyPage } from './components/genealogy/GenealogyPage';
-import { SettingsPage } from './components/settings/SettingsPage';
 import { LoginPage } from './components/auth/LoginPage';
 import { GenericPage } from './components/pages/GenericPage';
-import { WorkPage } from './components/work/WorkPage';
-import { TaskListPage } from './components/work/tasks/TaskListPage';
-import { SubtaskListPage } from './components/work/subtasks/SubtaskListPage';
-import { ProjectListPage } from './components/work/projects/ProjectListPage';
-import { WorkflowListPage } from './components/work/workflows/WorkflowListPage';
-import { WorkReportPage } from './components/work/reports/WorkReportPage';
-import { PasswordPage } from './components/password/PasswordPage';
-import { CalendarPage } from './components/calendar/CalendarPage';
-import { TriggerPage } from './components/trigger/TriggerPage';
 import { TriggerToastHost } from './components/trigger/TriggerToastHost';
 import { DASHBOARD_MODULES, NAV_ITEMS, BOTTOM_NAV_ITEMS } from './data/navigation';
 import { FINANCE_SECTIONS } from './data/finance';
@@ -34,6 +12,45 @@ import { SYSTEM_SECTIONS } from './data/system';
 import { notificationService } from './services/notificationService';
 import { triggerService } from './services/triggerService';
 import { getCurrentPath, toAppUrl } from './utils/platform';
+
+function lazyNamed<K extends string, T extends React.ComponentType<any>>(
+  loader: () => Promise<Record<K, T>>,
+  exportName: K
+): React.LazyExoticComponent<T> {
+  return React.lazy(() => loader().then((m) => ({ default: m[exportName] })));
+}
+
+const FinancePage = lazyNamed(() => import('./components/finance/FinancePage'), 'FinancePage');
+const CostProposalPage = lazyNamed(() => import('./components/finance/CostProposalPage'), 'CostProposalPage');
+const CashTransactionPage = lazyNamed(() => import('./components/finance/CashTransactionPage'), 'CashTransactionPage');
+const FinanceCategoryPage = lazyNamed(() => import('./components/finance/categories/FinanceCategoryPage'), 'FinanceCategoryPage');
+const FinanceAccountPage = lazyNamed(() => import('./components/finance/accounts/FinanceAccountPage'), 'FinanceAccountPage');
+const CounterpartyPage = lazyNamed(() => import('./components/finance/counterparties/CounterpartyPage'), 'CounterpartyPage');
+const ApprovalThresholdPage = lazyNamed(() => import('./components/finance/thresholds/ApprovalThresholdPage'), 'ApprovalThresholdPage');
+const SystemPage = lazyNamed(() => import('./components/system/SystemPage'), 'SystemPage');
+const EmployeePage = lazyNamed(() => import('./components/employee/EmployeePage'), 'EmployeePage');
+const NotePage = lazyNamed(() => import('./components/notes/NotePage'), 'NotePage');
+const LearningPage = lazyNamed(() => import('./components/learning/LearningPage'), 'LearningPage');
+const GenealogyPage = lazyNamed(() => import('./components/genealogy/GenealogyPage'), 'GenealogyPage');
+const SettingsPage = lazyNamed(() => import('./components/settings/SettingsPage'), 'SettingsPage');
+const WorkPage = lazyNamed(() => import('./components/work/WorkPage'), 'WorkPage');
+const TaskListPage = lazyNamed(() => import('./components/work/tasks/TaskListPage'), 'TaskListPage');
+const SubtaskListPage = lazyNamed(() => import('./components/work/subtasks/SubtaskListPage'), 'SubtaskListPage');
+const ProjectListPage = lazyNamed(() => import('./components/work/projects/ProjectListPage'), 'ProjectListPage');
+const WorkflowListPage = lazyNamed(() => import('./components/work/workflows/WorkflowListPage'), 'WorkflowListPage');
+const WorkReportPage = lazyNamed(() => import('./components/work/reports/WorkReportPage'), 'WorkReportPage');
+const PasswordPage = lazyNamed(() => import('./components/password/PasswordPage'), 'PasswordPage');
+const CalendarPage = lazyNamed(() => import('./components/calendar/CalendarPage'), 'CalendarPage');
+const TriggerPage = lazyNamed(() => import('./components/trigger/TriggerPage'), 'TriggerPage');
+
+const PageFallback: React.FC = () => (
+  <div className="w-full min-h-[240px] flex items-center justify-center p-8 text-muted-foreground">
+    <div className="flex items-center gap-2.5 text-sm">
+      <span className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+      <span>Đang tải phân hệ...</span>
+    </div>
+  </div>
+);
 
 const AppContent: React.FC = () => {
   const { isAuthenticated, isCheckingAuth, currentUser } = useAuth();
@@ -281,7 +298,7 @@ const AppContent: React.FC = () => {
       return (
         <CashTransactionPage
           onBack={() => handleNavigate('/tai-chinh')}
-          onNavigateToModule={(path) => handleNavigate(path)}
+          onNavigateToModule={(path: string) => handleNavigate(path)}
         />
       );
     }
@@ -399,7 +416,9 @@ const AppContent: React.FC = () => {
       activePath={currentPath}
       onNavigate={(path) => handleNavigate(path)}
     >
-      {renderContent()}
+      <Suspense fallback={<PageFallback />}>
+        {renderContent()}
+      </Suspense>
       <TriggerToastHost />
     </MainLayout>
   );

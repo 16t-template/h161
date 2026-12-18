@@ -605,6 +605,20 @@ async function triggerOcrEngine(tabId) {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (!message) return;
 
+    if (message.action === 'ensureTesseractLoaded') {
+        const tabId = sender.tab ? sender.tab.id : null;
+        if (!tabId) {
+            sendResponse({ ok: false });
+            return false;
+        }
+        chrome.scripting.executeScript({
+            target: { tabId },
+            files: ['lib/tesseract.min.js']
+        }).then(() => sendResponse({ ok: true }))
+          .catch((err) => sendResponse({ ok: false, error: err && err.message }));
+        return true;
+    }
+
     // OCR Engine specific methods
     if (message.method === 'captured') {
         const { devicePixelRatio, left, top, width, height } = message;

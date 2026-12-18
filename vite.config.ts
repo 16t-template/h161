@@ -173,7 +173,6 @@ function browserExtensionPlugin(outDir: string, apiBase: string): Plugin {
           {
             matches: ['<all_urls>'],
             js: [
-              'lib/tesseract.min.js',
               'common/common_utils.js',
               '4. tools-features/video-sound-controller.js',
               '4. tools-features/video-controller.js',
@@ -182,7 +181,6 @@ function browserExtensionPlugin(outDir: string, apiBase: string): Plugin {
               'content.js',
             ],
             css: [
-              'theme.css',
               '4. tools-features/video-sound-controller.css',
             ],
             run_at: 'document_idle',
