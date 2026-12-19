@@ -115,9 +115,12 @@ export async function getAccessToken() {
   const keyBase64 = serviceAccount.private_key
     ?.replace(/\\n/g, '\n')
     .replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, '');
+  const pkcs8Bytes = keyBase64
+    ? Uint8Array.from(Buffer.from(keyBase64, 'base64'))
+    : undefined;
   const signingKey = await webcrypto.subtle.importKey(
     serviceAccount.private_key_jwk ? 'jwk' : 'pkcs8',
-    serviceAccount.private_key_jwk || Buffer.from(keyBase64, 'base64'),
+    serviceAccount.private_key_jwk || pkcs8Bytes,
     { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
     false,
     ['sign'],
