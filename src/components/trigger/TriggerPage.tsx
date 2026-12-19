@@ -493,29 +493,41 @@ export const TriggerPage: React.FC<TriggerPageProps> = ({ onBack }) => {
   };
 
   // Thao tác: Xóa 1 trigger
-  const handleDeleteTrigger = (id: string) => {
+  const handleDeleteTrigger = async (id: string) => {
     const target = triggers.find((t) => t.id === id);
     if (!target) return;
     if (window.confirm(`Bạn có chắc muốn xóa trigger "${target.title}" (${target.code || target.id})?`)) {
       triggerService.remove(id);
+      const synced = await triggerService.deleteFromSheet(id);
       setSelectedIds((prev) => prev.filter((item) => item !== id));
       if (selectedTriggerForDetail?.id === id) {
         setSelectedTriggerForDetail(null);
       }
-      showToast(`Đã xóa trigger "${target.title}" thành công!`, 'success');
+      showToast(
+        synced
+          ? `Đã xóa trigger "${target.title}" thành công!`
+          : `Đã xóa trên máy, nhưng chưa xóa được trên Google Sheet. Vui lòng đồng bộ lại.`,
+        synced ? 'success' : 'error'
+      );
     }
   };
 
   // Thao tác: Xóa nhiều trigger đã chọn
-  const handleBulkDelete = () => {
+  const handleBulkDelete = async () => {
     if (selectedIds.length === 0) return;
     if (window.confirm(`Bạn có chắc muốn xóa ${selectedIds.length} trigger đã chọn?`)) {
       triggerService.removeMany(selectedIds);
+      const synced = await triggerService.deleteFromSheet(selectedIds);
       setSelectedIds([]);
       if (selectedTriggerForDetail && selectedIds.includes(selectedTriggerForDetail.id)) {
         setSelectedTriggerForDetail(null);
       }
-      showToast(`Đã xóa ${selectedIds.length} trigger thành công!`, 'success');
+      showToast(
+        synced
+          ? `Đã xóa ${selectedIds.length} trigger thành công!`
+          : `Đã xóa trên máy, nhưng chưa xóa được trên Google Sheet. Vui lòng đồng bộ lại.`,
+        synced ? 'success' : 'error'
+      );
     }
   };
 
@@ -532,14 +544,23 @@ export const TriggerPage: React.FC<TriggerPageProps> = ({ onBack }) => {
   };
 
   // Thao tác: Lưu từ Drawer
-  const handleSaveTrigger = (trigger: Trigger) => {
+  const handleSaveTrigger = async (trigger: Trigger) => {
+    const wasExisting = triggerService.getAll().some((item) => item.id === trigger.id);
     triggerService.upsert(trigger);
     setIsFormDrawerOpen(false);
     setFormDrawerInitialTrigger(null);
     if (selectedTriggerForDetail?.id === trigger.id) {
       setSelectedTriggerForDetail(trigger);
     }
-    showToast(`Đã lưu trigger "${trigger.title}" thành công!`, 'success');
+    const synced = wasExisting
+      ? await triggerService.updateInSheet(trigger)
+      : await triggerService.appendToSheet(trigger);
+    showToast(
+      synced
+        ? `Đã lưu trigger "${trigger.title}" và đồng bộ Google Sheet.`
+        : `Đã lưu trigger "${trigger.title}" trên máy, nhưng chưa đồng bộ được Google Sheet.`,
+      synced ? 'success' : 'error'
+    );
   };
 
   // Thao tác: Xuất CSV chuẩn tiếng Việt (BOM)
