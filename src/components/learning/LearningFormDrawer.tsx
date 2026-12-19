@@ -33,6 +33,7 @@ import { MarkdownRenderer } from '../notes/MarkdownRenderer';
 import { generateId } from '../../utils/idGenerator';
 import { formatDate, toInputDateValue } from '../../utils/dateUtils';
 import { ModuleTabSwitcher, ModuleTabSwitcherProps } from '../common/ModuleTabSwitcher';
+import { resolveTitle, titleFromContent } from '../../utils/titleFallback';
 
 interface LearningFormDrawerProps {
   isOpen: boolean;
@@ -495,8 +496,8 @@ export const LearningFormDrawer: React.FC<LearningFormDrawerProps> = ({
   // Save
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) {
-      alert('Vui lòng nhập tiêu đề kiến thức / bài học.');
+    if (!resolveTitle(title, content)) {
+      alert('Vui lòng nhập tiêu đề hoặc nội dung kiến thức / bài học.');
       return;
     }
 
@@ -506,7 +507,7 @@ export const LearningFormDrawer: React.FC<LearningFormDrawerProps> = ({
     const entryPayload: LearningEntry = {
       id: finalId,
       code: finalCode,
-      title: title.trim(),
+      title: resolveTitle(title, content),
       summary: summary.trim(),
       content: content.trim(),
       category: '',
@@ -681,11 +682,10 @@ export const LearningFormDrawer: React.FC<LearningFormDrawerProps> = ({
             {/* Title */}
             <div>
               <label className="block text-xs font-semibold text-foreground mb-1">
-                Tiêu đề kiến thức / Bài học <span className="text-rose-500">*</span>
+                Tiêu đề kiến thức / Bài học
               </label>
               <input
                 type="text"
-                required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 onKeyDown={(e) => {
@@ -694,7 +694,11 @@ export const LearningFormDrawer: React.FC<LearningFormDrawerProps> = ({
                     contentTextareaRef.current?.focus();
                   }
                 }}
-                placeholder="VD: Nguyên lý Dependency Inversion trong Clean Architecture..."
+                placeholder={
+                  titleFromContent(content)
+                    ? `Để trống sẽ dùng: ${titleFromContent(content)}`
+                    : 'Để trống sẽ lấy dòng đầu của nội dung. VD: Nguyên lý Dependency Inversion...'
+                }
                 className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary font-medium"
               />
             </div>

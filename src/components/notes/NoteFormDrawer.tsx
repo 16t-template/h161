@@ -55,6 +55,7 @@ import { Employee } from '../../types/employee';
 import { generateId } from '../../utils/idGenerator';
 import { formatDate, toInputDateValue } from '../../utils/dateUtils';
 import { ModuleTabSwitcher, ModuleTabSwitcherProps } from '../common/ModuleTabSwitcher';
+import { resolveTitle, titleFromContent } from '../../utils/titleFallback';
 
 interface NoteFormDrawerProps {
   isOpen: boolean;
@@ -777,7 +778,7 @@ export const NoteFormDrawer: React.FC<NoteFormDrawerProps> = ({
 
   const validate = () => {
     const errors: { [key: string]: string } = {};
-    if (!title.trim()) errors.title = 'Vui lòng nhập tiêu đề bài viết/ghi chú';
+    if (!resolveTitle(title, content)) errors.title = 'Vui lòng nhập tiêu đề hoặc nội dung ghi chú';
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -789,7 +790,7 @@ export const NoteFormDrawer: React.FC<NoteFormDrawerProps> = ({
     }
 
     const payload: Partial<Note> = {
-      title: title.trim(),
+      title: resolveTitle(title, content),
       link: link.trim() || undefined,
       summary: summary.trim() || undefined,
       content: content.trim() || '',
@@ -976,7 +977,7 @@ export const NoteFormDrawer: React.FC<NoteFormDrawerProps> = ({
             <div className="space-y-1">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-semibold text-foreground">
-                  Tiêu đề bài viết / Ghi chú <span className="text-destructive">*</span>
+                  Tiêu đề bài viết / Ghi chú
                 </label>
                 {formErrors.title && (
                   <span className="text-xs text-destructive font-medium">{formErrors.title}</span>
@@ -984,7 +985,11 @@ export const NoteFormDrawer: React.FC<NoteFormDrawerProps> = ({
               </div>
               <input
                 type="text"
-                placeholder="Ví dụ: Biên bản Cuộc họp Chiến lược, Kế hoạch tuần, Mua sắm..."
+                placeholder={
+                  titleFromContent(content)
+                    ? `Để trống sẽ dùng: ${titleFromContent(content)}`
+                    : 'Để trống sẽ lấy dòng đầu của nội dung. VD: Biên bản cuộc họp, Kế hoạch tuần...'
+                }
                 value={title}
                 onChange={(e) => {
                   setTitle(e.target.value);

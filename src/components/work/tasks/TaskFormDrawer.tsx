@@ -24,6 +24,7 @@ import { projectService, taskService } from '../../../services/taskService';
 import { generateId } from '../../../utils/idGenerator';
 import { useAuth } from '../../../context/AuthContext';
 import { ModuleTabSwitcher, ModuleTabSwitcherProps } from '../../common/ModuleTabSwitcher';
+import { resolveTitle, titleFromContent } from '../../../utils/titleFallback';
 
 interface TaskFormDrawerProps {
   mode: 'create' | 'edit';
@@ -403,7 +404,7 @@ export const TaskFormDrawer: React.FC<TaskFormDrawerProps> = ({
 
   const validate = () => {
     const errs: Record<string, string> = {};
-    if (!title.trim()) errs.title = 'Vui lòng nhập tên/tiêu đề công việc';
+    if (!resolveTitle(title, description)) errs.title = 'Vui lòng nhập tiêu đề hoặc nội dung công việc';
     if (!assigneeId.trim()) errs.assigneeId = 'Vui lòng chọn người thực hiện chính';
     if (!dueDate) errs.dueDate = 'Vui lòng chọn hạn chót hoàn thành';
     setErrors(errs);
@@ -455,7 +456,7 @@ export const TaskFormDrawer: React.FC<TaskFormDrawerProps> = ({
     const payload: Task = {
       id: task?.id || generateId('task'),
       code: finalCode,
-      title: title.trim(),
+      title: resolveTitle(title, description),
       description: description.trim(),
       projectId: finalProjectId,
       projectCode: finalProjectCode,
@@ -623,7 +624,7 @@ export const TaskFormDrawer: React.FC<TaskFormDrawerProps> = ({
             <div className="space-y-3">
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-foreground">
-                  Tên / Tiêu đề công việc <span className="text-rose-500">*</span>
+                  Tên / Tiêu đề công việc
                 </label>
                 <input
                   type="text"
@@ -635,7 +636,11 @@ export const TaskFormDrawer: React.FC<TaskFormDrawerProps> = ({
                       descriptionTextareaRef.current?.focus();
                     }
                   }}
-                  placeholder="VD: Thiết kế giao diện báo cáo doanh thu..."
+                  placeholder={
+                    titleFromContent(description)
+                      ? `Để trống sẽ dùng: ${titleFromContent(description)}`
+                      : 'Để trống sẽ lấy dòng đầu của nội dung. VD: Thiết kế giao diện báo cáo...'
+                  }
                   className={`w-full h-9 px-3 rounded-lg border bg-card text-xs focus:outline-none focus:ring-1 focus:ring-primary ${
                     errors.title ? 'border-rose-500' : 'border-border'
                   }`}
